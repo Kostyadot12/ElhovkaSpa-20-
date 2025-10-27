@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { pgTable, text, varchar, integer, boolean, timestamp } from "drizzle-orm/pg-core";
+import { pgTable, text, varchar, integer, boolean, timestamp, jsonb } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 
@@ -20,6 +20,13 @@ export const bookings = pgTable("bookings", {
   seanceLength: integer("seance_length"),
   length: integer("length"),
   deleted: boolean("deleted").default(false),
+  
+  // Full record data as JSON
+  fullData: jsonb("full_data").notNull(),
+  
+  // Timestamps for smart caching
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
 });
 
 export const insertBookingSchema = createInsertSchema(bookings).omit({

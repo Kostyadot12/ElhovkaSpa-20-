@@ -39,12 +39,14 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
       const result = await yclientsService.getBookings(filters);
       res.json(result);
-    } catch (error) {
+    } catch (error: any) {
       console.error("Error in /api/bookings:", error);
-      res.status(500).json({
+      
+      // Return appropriate error status
+      res.status(502).json({
         success: false,
         data: [],
-        meta: { message: "Failed to fetch bookings" },
+        meta: { message: error.message || "Unable to fetch bookings from YClients API" },
       });
     }
   });
@@ -55,9 +57,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const count = req.query.count ? parseInt(req.query.count as string) : 10;
       const bookings = await yclientsService.getRecentBookings(count);
       res.json(bookings);
-    } catch (error) {
+    } catch (error: any) {
       console.error("Error in /api/bookings/recent:", error);
-      res.status(500).json([]);
+      res.status(502).json([]);
     }
   });
 
@@ -66,9 +68,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
     try {
       const stats = await yclientsService.getStats();
       res.json(stats);
-    } catch (error) {
+    } catch (error: any) {
       console.error("Error in /api/stats:", error);
-      res.status(500).json({
+      res.status(502).json({
         totalBookings: 0,
         confirmedBookings: 0,
         attendedBookings: 0,
@@ -84,9 +86,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
     try {
       const result = await yclientsService.getStaff();
       res.json(result);
-    } catch (error) {
+    } catch (error: any) {
       console.error("Error in /api/staff:", error);
-      res.status(500).json({
+      res.status(502).json({
         success: false,
         data: [],
         meta: { message: "Failed to fetch staff" },
@@ -99,9 +101,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
     try {
       const result = await yclientsService.getServices();
       res.json(result);
-    } catch (error) {
+    } catch (error: any) {
       console.error("Error in /api/services:", error);
-      res.status(500).json({
+      res.status(502).json({
         success: false,
         data: [],
         meta: { message: "Failed to fetch services" },

@@ -5,11 +5,13 @@ Fullstack JavaScript приложение для интеграции с YClient
 
 ## Технологии
 - **Frontend**: React, TypeScript, Tailwind CSS, Shadcn UI
-- **Backend**: Express.js, Node.js
+- **Backend**: Express.js, Node.js, PostgreSQL (Neon)
+- **Database**: Drizzle ORM
 - **API**: YClients REST API
 - **Routing**: Wouter
 - **State Management**: TanStack Query
 - **Date Handling**: date-fns
+- **Caching**: Multi-level (Database + Smart TTL)
 
 ## Структура проекта
 
@@ -33,9 +35,9 @@ Fullstack JavaScript приложение для интеграции с YClient
 
 ### Backend (`server/`)
 - `routes.ts` - API endpoints с rate limiting
-- `yclients-service.ts` - сервис интеграции с YClients API
-- `cache-service.ts` - кэширование данных с TTL
-- `storage.ts` - in-memory хранилище (базовый шаблон)
+- `yclients-service.ts` - умная логика кэширования и интеграции с YClients API
+- `storage.ts` - PostgreSQL хранилище через Drizzle ORM
+- `cache-service.ts` - дополнительный кэш для справочников (staff, services)
 
 ### Shared (`shared/`)
 - `schema.ts` - общие TypeScript типы и схемы данных
@@ -65,20 +67,26 @@ Fullstack JavaScript приложение для интеграции с YClient
 
 ### Дополнительно реализовано:
 - ✅ Backend интеграция с YClients API
-- ✅ Многоуровневое кэширование (1 мин - записи, 2 мин - статистика, 1 час - справочники)
+- ✅ **PostgreSQL база данных** для постоянного хранения записей
+- ✅ **Умное многоуровневое кэширование**:
+  - 📊 Вчерашние записи берутся только из БД (не тратим API запросы)
+  - 🔄 Сегодняшние записи обновляются каждые 10 минут из API
+  - 💾 Все загруженные записи автоматически сохраняются в БД
+  - 📦 Fallback на БД при недоступности API
 - ✅ Rate limiting (30 req/min общий, 10 req/min для тяжелых запросов)
-- ✅ Обработка ошибок с fallback значениями
-- ✅ Логирование кэша (cache hits/misses)
+- ✅ Обработка ошибок с graceful degradation
+- ✅ Логирование операций БД и API
 
 ### Оптимизация производительности:
-- **Кэш TTL стратегия**:
-  - Записи: 60 сек (часто меняются)
-  - Статистика: 120 сек (вычисляется на основе записей)
-  - Сотрудники: 3600 сек (редко меняются)
-  - Услуги: 3600 сек (редко меняются)
+- **Умное кэширование записей**:
+  - Вчерашние и более старые записи: ∞ (берутся только из БД, не меняются)
+  - Сегодняшние записи: 10 минут (автообновление из API)
+  - Новые записи: автоматически сохраняются в БД при загрузке
+  - При ошибке API: возвращаются данные из БД
 - **Rate Limiting**:
   - Общий лимит: 30 запросов/минуту
   - Дорогие операции (/api/bookings, /api/stats): 10 запросов/минуту
+- **Batch операции**: до 100 записей за раз при сохранении в БД
 
 ## Дизайн система
 Проект следует материальным принципам дизайна с акцентом на:

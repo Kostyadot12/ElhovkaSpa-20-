@@ -1,8 +1,9 @@
 import axios, { AxiosInstance } from "axios";
 import { BookingRecord, YClientsApiResponse, Staff, Service, BookingFilters, getBookingStatus } from "@shared/schema";
-import { cacheService } from "./cache-service";
+import { storage } from "./storage";
 
 const YCLIENTS_API_BASE = "https://api.yclients.com/api/v1";
+const TODAY_CACHE_MINUTES = 10; // Сегодняшние записи кэшируются на 10 минут
 
 export class YClientsService {
   private client: AxiosInstance;
@@ -28,46 +29,137 @@ export class YClientsService {
     });
   }
 
-  // Generate cache key from filters
-  private generateCacheKey(prefix: string, filters?: BookingFilters): string {
-    if (!filters) return prefix;
+  // Определить нужно ли обновлять записи из API
+  private shouldUpdateFromAPI(date: number, lastUpdated: Date): boolean {
+    const now = new Date();
+    const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime() / 1000;
     
-    const parts = [prefix];
-    if (filters.startDate) parts.push(`sd:${filters.startDate}`);
-    if (filters.endDate) parts.push(`ed:${filters.endDate}`);
-    if (filters.staffId) parts.push(`st:${filters.staffId}`);
-    if (filters.clientId) parts.push(`cl:${filters.clientId}`);
-    if (filters.status) parts.push(`s:${filters.status}`);
-    parts.push(`p:${filters.page || 1}`);
-    parts.push(`c:${filters.count || 50}`);
+    // Если дата записи меньше сегодняшней - не обновляем (вчерашние записи статичны)
+    if (date < todayStart) {
+      console.log(`[YClients] Record date ${date} is before today ${todayStart}, using cached data`);
+      return false;
+    }
     
-    return parts.join(":");
+    // Для сегодняшних записей проверяем время последнего обновления
+    const minutesSinceUpdate = (now.getTime() - lastUpdated.getTime()) / 1000 / 60;
+    const shouldUpdate = minutesSinceUpdate >= TODAY_CACHE_MINUTES;
+    
+    console.log(`[YClients] Today's record last updated ${minutesSinceUpdate.toFixed(1)} min ago, ${shouldUpdate ? 'needs' : 'no'} update`);
+    return shouldUpdate;
   }
 
   async getBookings(filters: BookingFilters = {}): Promise<YClientsApiResponse<BookingRecord[]>> {
     try {
-      // Check cache first
-      const cacheKey = this.generateCacheKey("bookings", filters);
-      const cachedData = cacheService.getBookings(cacheKey);
-      
-      if (cachedData) {
-        console.log(`[YClients] Cache hit for ${cacheKey}`);
-        return cachedData;
+      const now = new Date();
+      const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime() / 1000;
+      const startDate = filters.startDate ? parseInt(filters.startDate) : undefined;
+      const endDate = filters.endDate ? parseInt(filters.endDate) : undefined;
+
+      // Определяем включает ли запрос сегодняшние записи
+      const requestIncludesToday = !endDate || endDate >= todayStart;
+      const requestOnlyPastDays = endDate && endDate < todayStart;
+
+      // Если запрос только для прошлых дней - берем ТОЛЬКО из БД, никогда не делаем API запрос
+      if (requestOnlyPastDays) {
+        const dbBookings = await storage.getBookings({
+          startDate,
+          endDate,
+          staffId: filters.staffId,
+          clientId: filters.clientId,
+        });
+
+        console.log(`[YClients] Request for past days only, found ${dbBookings.length} bookings in DB (no API call)`);
+
+        const bookingRecords = dbBookings.map(b => b.fullData as unknown as BookingRecord);
+        
+        let filteredRecords = bookingRecords;
+        if (filters.status && filters.status !== 'all') {
+          filteredRecords = bookingRecords.filter(booking => {
+            const status = getBookingStatus(booking);
+            return status === filters.status;
+          });
+        }
+
+        return {
+          success: true,
+          data: filteredRecords,
+          meta: {
+            total_count: filteredRecords.length,
+            message: "Data from database (past days only, no API call)",
+          },
+        };
       }
 
-      console.log(`[YClients] Cache miss for ${cacheKey}, fetching from API`);
+      // Проверяем БД на наличие сегодняшних записей
+      const dbBookings = await storage.getBookings({
+        startDate,
+        endDate,
+        staffId: filters.staffId,
+        clientId: filters.clientId,
+      });
 
+      console.log(`[YClients] Found ${dbBookings.length} bookings in DB`);
+
+      // Проверяем есть ли свежие сегодняшние записи в БД
+      // ВАЖНО: используем datetime (числовой timestamp), а не date (строка)
+      // Фильтруем только активные (не удаленные) записи
+      const todayBookingsInDb = dbBookings.filter(b => !b.deleted && b.datetime >= todayStart);
+      
+      // Проверяем свежесть по ПОСЛЕДНЕМУ обновлению, а не по каждой записи
+      let needsApiUpdate = false;
+      if (requestIncludesToday) {
+        if (todayBookingsInDb.length === 0) {
+          needsApiUpdate = true;
+        } else {
+          // Находим самое свежее обновление среди сегодняшних записей
+          const mostRecentUpdate = todayBookingsInDb.reduce((latest, booking) => {
+            return booking.updatedAt > latest ? booking.updatedAt : latest;
+          }, todayBookingsInDb[0].updatedAt);
+          
+          needsApiUpdate = this.shouldUpdateFromAPI(todayStart, mostRecentUpdate);
+        }
+      }
+
+      // Если не нужно обновление - возвращаем из БД
+      if (!needsApiUpdate && dbBookings.length > 0) {
+        console.log("[YClients] Using cached bookings from DB, no API call needed");
+        const bookingRecords = dbBookings.map(b => b.fullData as unknown as BookingRecord);
+        
+        let filteredRecords = bookingRecords;
+        if (filters.status && filters.status !== 'all') {
+          filteredRecords = bookingRecords.filter(booking => {
+            const status = getBookingStatus(booking);
+            return status === filters.status;
+          });
+        }
+
+        return {
+          success: true,
+          data: filteredRecords,
+          meta: {
+            total_count: filteredRecords.length,
+            message: "Data from database cache",
+          },
+        };
+      }
+
+      // Загружаем из API
+      console.log("[YClients] Fetching fresh data from YClients API");
       const params: Record<string, any> = {
-        count: filters.count || 50,
+        count: filters.count || 300, // Увеличиваем для загрузки больше данных
         page: filters.page || 1,
       };
 
-      if (filters.startDate) {
-        params.start_date = filters.startDate;
+      if (startDate) {
+        params.start_date = startDate;
+      } else {
+        // Если не указана дата - загружаем последние 30 дней
+        const thirtyDaysAgo = Math.floor((Date.now() - 30 * 24 * 60 * 60 * 1000) / 1000);
+        params.start_date = thirtyDaysAgo;
       }
 
-      if (filters.endDate) {
-        params.end_date = filters.endDate;
+      if (endDate) {
+        params.end_date = endDate;
       }
 
       if (filters.staffId) {
@@ -82,6 +174,12 @@ export class YClientsService {
         `/records/${this.companyId}`,
         { params }
       );
+
+      if (response.data.success && response.data.data.length > 0) {
+        // Сохраняем все записи в БД
+        console.log(`[YClients] Saving ${response.data.data.length} bookings to DB`);
+        await storage.upsertBookings(response.data.data);
+      }
 
       // Filter by status if needed (client-side filtering)
       let result = response.data;
@@ -102,12 +200,44 @@ export class YClientsService {
         };
       }
 
-      // Cache the result
-      cacheService.setBookings(cacheKey, result);
-      
       return result;
     } catch (error) {
       console.error("Error fetching bookings from YClients:", error);
+      
+      // Fallback to database if API fails
+      try {
+        const dbBookings = await storage.getBookings({
+          startDate: filters.startDate ? parseInt(filters.startDate) : undefined,
+          endDate: filters.endDate ? parseInt(filters.endDate) : undefined,
+          staffId: filters.staffId,
+          clientId: filters.clientId,
+        });
+
+        if (dbBookings.length > 0) {
+          console.log(`[YClients] API failed, returning ${dbBookings.length} bookings from DB cache`);
+          const bookingRecords = dbBookings.map(b => b.fullData as unknown as BookingRecord);
+          
+          let filteredRecords = bookingRecords;
+          if (filters.status && filters.status !== 'all') {
+            filteredRecords = bookingRecords.filter(booking => {
+              const status = getBookingStatus(booking);
+              return status === filters.status;
+            });
+          }
+
+          return {
+            success: true,
+            data: filteredRecords,
+            meta: {
+              total_count: filteredRecords.length,
+              message: "Data from database (API unavailable)",
+            },
+          };
+        }
+      } catch (dbError) {
+        console.error("Error fetching from database:", dbError);
+      }
+
       throw new Error("Failed to fetch bookings");
     }
   }
@@ -124,21 +254,9 @@ export class YClientsService {
 
   async getStaff(): Promise<YClientsApiResponse<Staff[]>> {
     try {
-      // Check cache first
-      const cachedData = cacheService.getStaff();
-      if (cachedData) {
-        console.log("[YClients] Cache hit for staff");
-        return cachedData;
-      }
-
-      console.log("[YClients] Cache miss for staff, fetching from API");
       const response = await this.client.get<YClientsApiResponse<Staff[]>>(
         `/book_staff/${this.companyId}`
       );
-      
-      // Cache the result
-      cacheService.setStaff(response.data);
-      
       return response.data;
     } catch (error) {
       console.error("Error fetching staff from YClients:", error);
@@ -148,21 +266,9 @@ export class YClientsService {
 
   async getServices(): Promise<YClientsApiResponse<Service[]>> {
     try {
-      // Check cache first
-      const cachedData = cacheService.getServices();
-      if (cachedData) {
-        console.log("[YClients] Cache hit for services");
-        return cachedData;
-      }
-
-      console.log("[YClients] Cache miss for services, fetching from API");
       const response = await this.client.get<YClientsApiResponse<Service[]>>(
         `/book_services/${this.companyId}`
       );
-      
-      // Cache the result
-      cacheService.setServices(response.data);
-      
       return response.data;
     } catch (error) {
       console.error("Error fetching services from YClients:", error);
@@ -179,17 +285,8 @@ export class YClientsService {
     thisWeekBookings: number;
   }> {
     try {
-      // Check cache first
-      const cachedStats = cacheService.getStats();
-      if (cachedStats) {
-        console.log("[YClients] Cache hit for stats");
-        return cachedStats;
-      }
-
-      console.log("[YClients] Cache miss for stats, calculating from bookings");
-      
-      // Get all bookings for statistics
-      const response = await this.getBookings({ count: 200, page: 1 });
+      // Получаем записи (используя умное кэширование)
+      const response = await this.getBookings({ count: 300, page: 1 });
       const bookings = response.data || [];
 
       const now = new Date();
@@ -224,9 +321,6 @@ export class YClientsService {
         }
       });
 
-      // Cache the stats
-      cacheService.setStats(stats);
-      
       return stats;
     } catch (error) {
       console.error("Error calculating stats:", error);
@@ -239,12 +333,6 @@ export class YClientsService {
         thisWeekBookings: 0,
       };
     }
-  }
-
-  // Cache invalidation methods
-  invalidateCache() {
-    cacheService.invalidateBookings();
-    console.log("[YClients] Cache invalidated");
   }
 }
 

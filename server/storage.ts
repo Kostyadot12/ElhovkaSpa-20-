@@ -1,38 +1,203 @@
-import { type User, type InsertUser } from "@shared/schema";
-import { randomUUID } from "crypto";
+import { drizzle } from "drizzle-orm/neon-serverless";
+import { Pool, neonConfig } from "@neondatabase/serverless";
+import { eq, and, gte, lte, sql } from "drizzle-orm";
+import ws from "ws";
+import { 
+  type User, 
+  type InsertUser, 
+  type Booking,
+  type BookingRecord,
+  bookings,
+  users 
+} from "@shared/schema";
 
-// modify the interface with any CRUD methods
-// you might need
+// Configure WebSocket for Neon
+neonConfig.webSocketConstructor = ws;
+
+// Database connection
+const pool = new Pool({ connectionString: process.env.DATABASE_URL });
+const db = drizzle(pool);
 
 export interface IStorage {
+  // User methods (keep for potential future auth)
   getUser(id: string): Promise<User | undefined>;
   getUserByUsername(username: string): Promise<User | undefined>;
   createUser(user: InsertUser): Promise<User>;
+  
+  // Booking methods
+  getBooking(id: number): Promise<Booking | undefined>;
+  getBookings(filters: {
+    startDate?: number;
+    endDate?: number;
+    staffId?: number;
+    clientId?: number;
+  }): Promise<Booking[]>;
+  upsertBooking(booking: BookingRecord): Promise<Booking>;
+  upsertBookings(bookings: BookingRecord[]): Promise<Booking[]>;
+  getBookingsUpdatedBefore(timestamp: Date): Promise<Booking[]>;
+  getBookingsForDate(date: number): Promise<Booking[]>;
 }
 
-export class MemStorage implements IStorage {
-  private users: Map<string, User>;
-
-  constructor() {
-    this.users = new Map();
-  }
-
+export class DbStorage implements IStorage {
+  // User methods
   async getUser(id: string): Promise<User | undefined> {
-    return this.users.get(id);
+    const result = await db.select().from(users).where(eq(users.id, id)).limit(1);
+    return result[0];
   }
 
   async getUserByUsername(username: string): Promise<User | undefined> {
-    return Array.from(this.users.values()).find(
-      (user) => user.username === username,
-    );
+    const result = await db.select().from(users).where(eq(users.username, username)).limit(1);
+    return result[0];
   }
 
   async createUser(insertUser: InsertUser): Promise<User> {
-    const id = randomUUID();
-    const user: User = { ...insertUser, id };
-    this.users.set(id, user);
-    return user;
+    const result = await db.insert(users).values(insertUser).returning();
+    return result[0];
+  }
+
+  // Booking methods
+  async getBooking(id: number): Promise<Booking | undefined> {
+    const result = await db.select().from(bookings).where(eq(bookings.id, id)).limit(1);
+    return result[0];
+  }
+
+  async getBookings(filters: {
+    startDate?: number;
+    endDate?: number;
+    staffId?: number;
+    clientId?: number;
+  }): Promise<Booking[]> {
+    const conditions = [];
+    
+    // Всегда фильтруем удаленные записи
+    conditions.push(eq(bookings.deleted, false));
+    
+    if (filters.startDate) {
+      conditions.push(gte(bookings.datetime, filters.startDate));
+    }
+    if (filters.endDate) {
+      conditions.push(lte(bookings.datetime, filters.endDate));
+    }
+    if (filters.staffId) {
+      conditions.push(eq(bookings.staffId, filters.staffId));
+    }
+    if (filters.clientId) {
+      conditions.push(eq(bookings.clientId, filters.clientId));
+    }
+
+    return await db.select().from(bookings)
+      .where(and(...conditions))
+      .orderBy(bookings.datetime);
+  }
+
+  async upsertBooking(bookingRecord: BookingRecord): Promise<Booking> {
+    const bookingData = {
+      id: bookingRecord.id,
+      companyId: bookingRecord.company_id,
+      staffId: bookingRecord.staff_id,
+      clientId: bookingRecord.client?.id || bookingRecord.clients?.[0]?.id || null,
+      visitId: bookingRecord.visit_id || null,
+      datetime: bookingRecord.datetime,
+      date: bookingRecord.date,
+      createDate: bookingRecord.create_date,
+      comment: bookingRecord.comment || null,
+      online: bookingRecord.online,
+      attendance: bookingRecord.attendance,
+      confirmed: bookingRecord.confirmed,
+      seanceLength: bookingRecord.seance_length,
+      length: bookingRecord.length,
+      deleted: bookingRecord.deleted,
+      fullData: bookingRecord as any,
+      updatedAt: new Date(),
+    };
+
+    const result = await db
+      .insert(bookings)
+      .values(bookingData)
+      .onConflictDoUpdate({
+        target: bookings.id,
+        set: {
+          ...bookingData,
+          updatedAt: new Date(),
+        },
+      })
+      .returning();
+
+    return result[0];
+  }
+
+  async upsertBookings(bookingRecords: BookingRecord[]): Promise<Booking[]> {
+    if (bookingRecords.length === 0) return [];
+
+    const bookingsData = bookingRecords.map(bookingRecord => ({
+      id: bookingRecord.id,
+      companyId: bookingRecord.company_id,
+      staffId: bookingRecord.staff_id,
+      clientId: bookingRecord.client?.id || bookingRecord.clients?.[0]?.id || null,
+      visitId: bookingRecord.visit_id || null,
+      datetime: bookingRecord.datetime,
+      date: bookingRecord.date,
+      createDate: bookingRecord.create_date,
+      comment: bookingRecord.comment || null,
+      online: bookingRecord.online,
+      attendance: bookingRecord.attendance,
+      confirmed: bookingRecord.confirmed,
+      seanceLength: bookingRecord.seance_length,
+      length: bookingRecord.length,
+      deleted: bookingRecord.deleted,
+      fullData: bookingRecord as any,
+      updatedAt: new Date(),
+    }));
+
+    // Insert in batches for better performance
+    const batchSize = 100;
+    const results: Booking[] = [];
+
+    for (let i = 0; i < bookingsData.length; i += batchSize) {
+      const batch = bookingsData.slice(i, i + batchSize);
+      const batchResults = await db
+        .insert(bookings)
+        .values(batch)
+        .onConflictDoUpdate({
+          target: bookings.id,
+          set: {
+            companyId: sql`excluded.company_id`,
+            staffId: sql`excluded.staff_id`,
+            clientId: sql`excluded.client_id`,
+            visitId: sql`excluded.visit_id`,
+            datetime: sql`excluded.datetime`,
+            date: sql`excluded.date`,
+            createDate: sql`excluded.create_date`,
+            comment: sql`excluded.comment`,
+            online: sql`excluded.online`,
+            attendance: sql`excluded.attendance`,
+            confirmed: sql`excluded.confirmed`,
+            seanceLength: sql`excluded.seance_length`,
+            length: sql`excluded.length`,
+            deleted: sql`excluded.deleted`,
+            fullData: sql`excluded.full_data`,
+            updatedAt: sql`now()`,
+          },
+        })
+        .returning();
+      
+      results.push(...batchResults);
+    }
+
+    return results;
+  }
+
+  async getBookingsUpdatedBefore(timestamp: Date): Promise<Booking[]> {
+    return await db.select().from(bookings)
+      .where(lte(bookings.updatedAt, timestamp))
+      .orderBy(bookings.datetime);
+  }
+
+  async getBookingsForDate(date: number): Promise<Booking[]> {
+    return await db.select().from(bookings)
+      .where(eq(bookings.date, date))
+      .orderBy(bookings.datetime);
   }
 }
 
-export const storage = new MemStorage();
+export const storage = new DbStorage();
