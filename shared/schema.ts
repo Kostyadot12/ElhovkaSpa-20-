@@ -1,8 +1,157 @@
 import { sql } from "drizzle-orm";
-import { pgTable, text, varchar } from "drizzle-orm/pg-core";
+import { pgTable, text, varchar, integer, boolean, timestamp } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 
+// YClients Booking Record Schema
+export const bookings = pgTable("bookings", {
+  id: integer("id").primaryKey(),
+  companyId: integer("company_id").notNull(),
+  staffId: integer("staff_id").notNull(),
+  clientId: integer("client_id"),
+  visitId: varchar("visit_id"),
+  datetime: integer("datetime").notNull(),
+  date: integer("date").notNull(),
+  createDate: text("create_date"),
+  comment: text("comment"),
+  online: boolean("online").default(false),
+  attendance: integer("attendance").default(0),
+  confirmed: integer("confirmed").default(0),
+  seanceLength: integer("seance_length"),
+  length: integer("length"),
+  deleted: boolean("deleted").default(false),
+});
+
+export const insertBookingSchema = createInsertSchema(bookings).omit({
+  id: true,
+});
+
+export type InsertBooking = z.infer<typeof insertBookingSchema>;
+export type Booking = typeof bookings.$inferSelect;
+
+// YClients Service Schema
+export interface Service {
+  id: number;
+  title: string;
+  cost: number;
+  manual_cost?: number;
+  cost_per_unit?: number;
+  discount?: number;
+  first_cost?: number;
+  amount?: number;
+}
+
+// YClients Staff Schema
+export interface Staff {
+  id: number;
+  name: string;
+  specialization?: string;
+  avatar?: string;
+  avatar_big?: string;
+  rating?: number;
+  votes_count?: number;
+}
+
+// YClients Client Schema
+export interface Client {
+  id: number;
+  name: string;
+  phone: string;
+  email?: string;
+  card?: string;
+  importance_id?: number;
+  discount?: number;
+  sex?: number;
+}
+
+// Complete Booking Record from YClients API
+export interface BookingRecord {
+  id: number;
+  company_id: number;
+  staff_id: number;
+  staff: Staff;
+  services: Service[];
+  client?: Client;
+  clients?: Client[];
+  visit_id?: string;
+  datetime: number;
+  date: number;
+  create_date: string;
+  comment?: string;
+  online: boolean;
+  visit_attendance: number;
+  attendance: number;
+  confirmed: number;
+  seance_length: number;
+  length: number;
+  sms_before?: number;
+  email_before?: number;
+  notify_by_sms?: number;
+  notify_by_email?: number;
+  deleted: boolean;
+  paid_full?: number;
+  prepaid?: number;
+  prepaid_confirmed?: number;
+  last_change_date?: string;
+  custom_color?: string;
+  record_labels?: string;
+  activity_id?: number;
+}
+
+// API Response Types
+export interface YClientsApiResponse<T> {
+  success: boolean;
+  data: T;
+  meta?: {
+    total_count?: number;
+    message?: string;
+  };
+}
+
+// Dashboard Statistics
+export interface DashboardStats {
+  totalBookings: number;
+  confirmedBookings: number;
+  attendedBookings: number;
+  cancelledBookings: number;
+  todayBookings: number;
+  thisWeekBookings: number;
+}
+
+// Filter Parameters
+export interface BookingFilters {
+  startDate?: string;
+  endDate?: string;
+  staffId?: number;
+  clientId?: number;
+  status?: 'all' | 'confirmed' | 'attended' | 'cancelled' | 'pending';
+  page?: number;
+  count?: number;
+}
+
+// Status Badge Types
+export type BookingStatus = 'confirmed' | 'attended' | 'cancelled' | 'pending' | 'no-show';
+
+export function getBookingStatus(booking: BookingRecord): BookingStatus {
+  if (booking.deleted) return 'cancelled';
+  if (booking.attendance === 1 || booking.visit_attendance === 1) return 'attended';
+  if (booking.attendance === -1 || booking.visit_attendance === -1) return 'no-show';
+  if (booking.confirmed === 1) return 'confirmed';
+  return 'pending';
+}
+
+export function getBookingStatusLabel(status: BookingStatus): string {
+  const labels: Record<BookingStatus, string> = {
+    confirmed: 'Подтверждено',
+    attended: 'Посещено',
+    cancelled: 'Отменено',
+    pending: 'Ожидает',
+    'no-show': 'Не пришел'
+  };
+  return labels[status];
+}
+
+// Users (keep for potential future auth)
 export const users = pgTable("users", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   username: text("username").notNull().unique(),
