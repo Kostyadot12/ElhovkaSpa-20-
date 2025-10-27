@@ -1,11 +1,31 @@
 import type { Express } from "express";
 import { createServer, type Server } from "http";
+import rateLimit from "express-rate-limit";
 import { yclientsService } from "./yclients-service";
 import { BookingFilters } from "@shared/schema";
 
+// Rate limiters for different endpoint types
+const generalLimiter = rateLimit({
+  windowMs: 60 * 1000, // 1 minute
+  max: 30, // 30 requests per minute
+  message: "Too many requests, please try again later.",
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
+const costlyLimiter = rateLimit({
+  windowMs: 60 * 1000, // 1 minute
+  max: 10, // 10 requests per minute for expensive operations
+  message: "Too many requests to this resource, please try again later.",
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
 export async function registerRoutes(app: Express): Promise<Server> {
-  // Get bookings with filters
-  app.get("/api/bookings", async (req, res) => {
+  // Apply general rate limiter to all API routes
+  app.use("/api", generalLimiter);
+  // Get bookings with filters (apply stricter rate limit for complex queries)
+  app.get("/api/bookings", costlyLimiter, async (req, res) => {
     try {
       const filters: BookingFilters = {
         startDate: req.query.start_date as string | undefined,
@@ -41,8 +61,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  // Get statistics
-  app.get("/api/stats", async (req, res) => {
+  // Get statistics (apply stricter rate limit as it processes many bookings)
+  app.get("/api/stats", costlyLimiter, async (req, res) => {
     try {
       const stats = await yclientsService.getStats();
       res.json(stats);
