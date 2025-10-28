@@ -45,10 +45,6 @@ export default function Dashboard() {
   const [selectedBooking, setSelectedBooking] = useState<BookingRecord | null>(null);
   const { toast } = useToast();
 
-  const { data: stats, isLoading: statsLoading } = useQuery<DashboardStats>({
-    queryKey: ["/api/stats"],
-  });
-
   // Получить записи за выбранную дату
   const { startDate, endDate } = getDateRange(selectedDate);
   const { data: bookingsResponse, isLoading: bookingsLoading, refetch: refetchBookings } = useQuery<YClientsApiResponse<BookingRecord[]>>({
@@ -56,6 +52,14 @@ export default function Dashboard() {
   });
 
   const bookings = bookingsResponse?.data || [];
+
+  // Вычислить статистику за выбранную дату из загруженных записей
+  const dateStats = {
+    totalBookings: bookings.length,
+    confirmedBookings: bookings.filter(b => b.attendance === 0 && b.confirmed === 1).length,
+    attendedBookings: bookings.filter(b => b.attendance === 1).length,
+    cancelledBookings: bookings.filter(b => b.attendance === 2).length,
+  };
 
   // Проверить статус загрузки записей за выбранную дату
   const dateString = formatDateForAPI(selectedDate);
@@ -80,36 +84,36 @@ export default function Dashboard() {
         </p>
       </div>
 
-      {statsLoading ? (
+      {bookingsLoading ? (
         <StatsLoadingSkeleton />
-      ) : stats ? (
+      ) : (
         <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-4">
           <StatCard
             title="Всего записей"
-            value={stats.totalBookings}
+            value={dateStats.totalBookings}
             icon={CalendarIcon}
             testId="stat-total-bookings"
           />
           <StatCard
             title="Подтверждено"
-            value={stats.confirmedBookings}
+            value={dateStats.confirmedBookings}
             icon={CheckCircle2}
             testId="stat-confirmed-bookings"
           />
           <StatCard
             title="Посещено"
-            value={stats.attendedBookings}
+            value={dateStats.attendedBookings}
             icon={Users}
             testId="stat-attended-bookings"
           />
           <StatCard
-            title="Сегодня"
-            value={stats.todayBookings}
-            icon={TrendingUp}
-            testId="stat-today-bookings"
+            title="Отменено"
+            value={dateStats.cancelledBookings}
+            icon={CalendarX}
+            testId="stat-cancelled-bookings"
           />
         </div>
-      ) : null}
+      )}
 
       <div>
         <div className="flex flex-wrap items-center justify-between gap-4 mb-4">
