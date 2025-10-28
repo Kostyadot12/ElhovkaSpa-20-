@@ -5,7 +5,7 @@ import { EmptyState } from "@/components/empty-state";
 import { BookingsTable } from "@/components/bookings-table";
 import { BookingDetailDialog } from "@/components/booking-detail-dialog";
 import { DashboardStats, BookingRecord, YClientsApiResponse } from "@shared/schema";
-import { Calendar as CalendarIcon, CheckCircle2, Users, CalendarX, Download, RefreshCw, CreditCard, Ticket, DollarSign, AlertCircle } from "lucide-react";
+import { Calendar as CalendarIcon, CheckCircle2, Users, CalendarX, Download, RefreshCw, CreditCard, Ticket, DollarSign, AlertCircle, UserX } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Calendar } from "@/components/ui/calendar";
@@ -82,7 +82,7 @@ export default function Dashboard() {
     totalBookings: bookings.length,
     confirmedBookings: bookings.filter(b => b.attendance === 0 && b.confirmed === 1).length,
     attendedBookings: bookings.filter(b => b.attendance === 1).length,
-    cancelledBookings: bookings.filter(b => b.attendance === 2).length,
+    noShowBookings: bookings.filter(b => b.attendance === -1).length,
     // Payment statistics
     subscriptionBookings: bookings.filter(b => b.payment_type === 'subscription').length,
     cashBookings: bookings.filter(b => b.payment_type === 'cash').length,
@@ -156,10 +156,10 @@ export default function Dashboard() {
                 testId="stat-attended-bookings"
               />
               <StatCard
-                title="Отменено"
-                value={dateStats.cancelledBookings}
-                icon={CalendarX}
-                testId="stat-cancelled-bookings"
+                title="Не пришли"
+                value={dateStats.noShowBookings}
+                icon={UserX}
+                testId="stat-no-show-bookings"
               />
             </div>
           </div>
