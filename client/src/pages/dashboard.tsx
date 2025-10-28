@@ -4,8 +4,9 @@ import { StatsLoadingSkeleton, TableLoadingSkeleton } from "@/components/loading
 import { EmptyState } from "@/components/empty-state";
 import { BookingsTable } from "@/components/bookings-table";
 import { BookingDetailDialog } from "@/components/booking-detail-dialog";
+import { PaymentColoredBooking } from "@/components/payment-colored-booking";
 import { DashboardStats, BookingRecord, YClientsApiResponse } from "@shared/schema";
-import { Calendar as CalendarIcon, CheckCircle2, Users, TrendingUp, CalendarX, Download, RefreshCw, CreditCard, Ticket, DollarSign } from "lucide-react";
+import { Calendar as CalendarIcon, CheckCircle2, Users, TrendingUp, CalendarX, Download, RefreshCw, CreditCard, Ticket, DollarSign, List } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Calendar } from "@/components/ui/calendar";
@@ -79,6 +80,11 @@ export default function Dashboard() {
 
   const hasData = dateStatus?.hasData ?? false;
   const loadedCount = dateStatus?.count ?? 0;
+
+  // Загрузить последние записи для цветового кодирования
+  const { data: recentBookings, isLoading: recentLoading } = useQuery<BookingRecord[]>({
+    queryKey: ['/api/bookings/recent?count=20'],
+  });
 
   return (
     <div className="space-y-8">
@@ -154,6 +160,40 @@ export default function Dashboard() {
           </div>
         </>
       )}
+
+      {/* Последние записи с цветовым кодированием */}
+      <div>
+        <div className="flex items-center gap-2 mb-4">
+          <List className="h-5 w-5 text-muted-foreground" />
+          <h2 className="text-lg font-semibold">Последние записи</h2>
+          <Badge variant="outline" className="ml-auto">
+            Цветовое кодирование по типу оплаты
+          </Badge>
+        </div>
+        {recentLoading ? (
+          <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
+            {[...Array(6)].map((_, i) => (
+              <div key={i} className="h-24 bg-muted animate-pulse rounded-lg" />
+            ))}
+          </div>
+        ) : recentBookings && recentBookings.length > 0 ? (
+          <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
+            {recentBookings.map((booking) => (
+              <PaymentColoredBooking
+                key={booking.id}
+                booking={booking}
+                onClick={() => setSelectedBooking(booking)}
+              />
+            ))}
+          </div>
+        ) : (
+          <EmptyState
+            icon={CalendarX}
+            title="Нет записей для отображения"
+            description="Загрузите записи за нужную дату"
+          />
+        )}
+      </div>
 
       <div>
         <div className="flex flex-wrap items-center justify-between gap-4 mb-4">
