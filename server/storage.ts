@@ -31,6 +31,7 @@ export interface IStorage {
     endDate?: number;
     staffId?: number;
     clientId?: number;
+    paymentType?: 'cash' | 'subscription' | 'mixed';
   }): Promise<Booking[]>;
   upsertBooking(booking: BookingRecord): Promise<Booking>;
   upsertBookings(bookings: BookingRecord[]): Promise<Booking[]>;
@@ -76,6 +77,7 @@ export class DbStorage implements IStorage {
     endDate?: number;
     staffId?: number;
     clientId?: number;
+    paymentType?: 'cash' | 'subscription' | 'mixed';
   }): Promise<Booking[]> {
     const conditions = [];
     
@@ -93,6 +95,9 @@ export class DbStorage implements IStorage {
     }
     if (filters.clientId) {
       conditions.push(eq(bookings.clientId, filters.clientId));
+    }
+    if (filters.paymentType) {
+      conditions.push(eq(bookings.paymentType, filters.paymentType));
     }
 
     return await db.select().from(bookings)
@@ -117,6 +122,8 @@ export class DbStorage implements IStorage {
       seanceLength: bookingRecord.seance_length,
       length: bookingRecord.length,
       deleted: bookingRecord.deleted,
+      paymentType: (bookingRecord as any).payment_type || null,
+      paymentAmount: (bookingRecord as any).payment_amount || 0,
       fullData: bookingRecord as any,
       updatedAt: new Date(),
     };
@@ -155,6 +162,8 @@ export class DbStorage implements IStorage {
       seanceLength: bookingRecord.seance_length,
       length: bookingRecord.length,
       deleted: bookingRecord.deleted,
+      paymentType: (bookingRecord as any).payment_type || null,
+      paymentAmount: (bookingRecord as any).payment_amount || 0,
       fullData: bookingRecord as any,
       updatedAt: new Date(),
     }));
@@ -184,6 +193,8 @@ export class DbStorage implements IStorage {
             confirmed: sql`excluded.confirmed`,
             seanceLength: sql`excluded.seance_length`,
             length: sql`excluded.length`,
+            paymentType: sql`excluded.payment_type`,
+            paymentAmount: sql`excluded.payment_amount`,
             deleted: sql`excluded.deleted`,
             fullData: sql`excluded.full_data`,
             updatedAt: sql`now()`,

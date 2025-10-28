@@ -69,13 +69,23 @@ Fullstack JavaScript приложение для интеграции с YClient
 - ✅ **Badge с количеством загруженных записей** (появляется когда данные есть в БД)
 - ✅ **Статус загрузки**: автоматическая проверка наличия данных за выбранную дату
 - ✅ Список записей (табличный и карточный вид)
-- ✅ Фильтрация по дате, сотруднику, статусу
+- ✅ Фильтрация по дате, сотруднику, статусу, **типу оплаты**
 - ✅ Детальный просмотр записи в модальном окне
 - ✅ Красивые состояния загрузки (skeleton screens)
 - ✅ Пустые состояния
 - ✅ Бейджи статусов (подтверждено, посещено, отменено, ожидает, не пришел)
+- ✅ **Анализ платежей**: статистика по абонементам vs денежным платежам
 
-### Дополнительно реализовано:
+### Дополнительно реализовано (Payment Analysis):
+- ✅ **Анализ платежей (абонементы vs деньги)**:
+  - Определение типа оплаты из services массива (cost_to_pay, paid_full)
+  - Payment detection: subscription (cost_to_pay=0 && paid_full=1), cash (cost_to_pay>0), mixed
+  - Сохранение payment_type и payment_amount в БД (paymentType: varchar, paymentAmount: integer)
+  - Фильтрация по типу оплаты на всех уровнях (DB + client-side)
+  - Dashboard statistics: subscription bookings, cash bookings, mixed, total revenue
+  - Bookings filter: dropdown для выбора типа оплаты (все/деньги/абонемент/смешанная)
+  - **Протестировано**: 93 cash (439,385₽), 19 subscription, 1 mixed (27.10.2025)
+  
 - ✅ **YClients API интеграция (полностью работающая)**:
   - Автоматическое получение User Token через /auth endpoint при старте
   - Правильный формат авторизации: `Bearer {partner_token}, User {user_token}`
@@ -135,6 +145,11 @@ Fullstack JavaScript приложение для интеграции с YClient
 - **cancelled** - запись отменена
 - **pending** - ожидает подтверждения
 - **no-show** - клиент не пришел
+
+## Типы оплаты (Payment Types)
+- **cash** - оплата деньгами (cost_to_pay > 0)
+- **subscription** - по абонементу (cost_to_pay = 0 && paid_full = 1)
+- **mixed** - смешанная оплата (часть услуг по абонементу, часть за деньги)
 
 ## Команды разработки
 - `npm run dev` - запуск development сервера (frontend + backend)

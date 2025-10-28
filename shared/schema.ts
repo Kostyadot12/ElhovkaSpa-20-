@@ -21,6 +21,10 @@ export const bookings = pgTable("bookings", {
   length: integer("length"),
   deleted: boolean("deleted").default(false),
   
+  // Payment information
+  paymentType: varchar("payment_type", { length: 50 }), // 'subscription' | 'cash' | 'mixed'
+  paymentAmount: integer("payment_amount").default(0), // Сумма оплаты в копейках
+  
   // Full record data as JSON
   fullData: jsonb("full_data").notNull(),
   
@@ -43,6 +47,7 @@ export interface Service {
   cost: number;
   manual_cost?: number;
   cost_per_unit?: number;
+  cost_to_pay?: number;
   discount?: number;
   first_cost?: number;
   amount?: number;
@@ -103,6 +108,9 @@ export interface BookingRecord {
   custom_color?: string;
   record_labels?: string;
   activity_id?: number;
+  // Payment information (computed from services)
+  payment_type?: string;
+  payment_amount?: number;
 }
 
 // API Response Types
@@ -123,6 +131,11 @@ export interface DashboardStats {
   cancelledBookings: number;
   todayBookings: number;
   thisWeekBookings: number;
+  // Payment statistics
+  subscriptionBookings: number;
+  cashBookings: number;
+  mixedBookings: number;
+  totalCashRevenue: number; // В рублях (уже конвертировано из копеек)
 }
 
 // Filter Parameters
@@ -132,6 +145,7 @@ export interface BookingFilters {
   staffId?: number;
   clientId?: number;
   status?: 'all' | 'confirmed' | 'attended' | 'cancelled' | 'pending';
+  paymentType?: 'all' | 'cash' | 'subscription' | 'mixed';
   page?: number;
   count?: number;
 }
@@ -156,6 +170,47 @@ export function getBookingStatusLabel(status: BookingStatus): string {
     'no-show': 'Не пришел'
   };
   return labels[status];
+}
+
+// Payment Type
+export type PaymentType = 'subscription' | 'cash' | 'mixed';
+
+export function getPaymentType(services: Service[]): PaymentType {
+  if (!services || services.length === 0) return 'cash';
+  
+  let hasSubscription = false;
+  let hasCash = false;
+  
+  for (const service of services) {
+    const costToPay = service.cost_to_pay ?? service.cost ?? 0;
+    if (costToPay === 0) {
+      hasSubscription = true;
+    } else {
+      hasCash = true;
+    }
+  }
+  
+  if (hasSubscription && hasCash) return 'mixed';
+  if (hasSubscription) return 'subscription';
+  return 'cash';
+}
+
+export function calculatePaymentAmount(services: Service[]): number {
+  if (!services || services.length === 0) return 0;
+  
+  return services.reduce((total, service) => {
+    const costToPay = service.cost_to_pay ?? service.cost ?? 0;
+    return total + costToPay;
+  }, 0);
+}
+
+export function getPaymentTypeLabel(type: PaymentType): string {
+  const labels: Record<PaymentType, string> = {
+    subscription: 'Абонемент',
+    cash: 'Деньги',
+    mixed: 'Смешанная'
+  };
+  return labels[type];
 }
 
 // Users (keep for potential future auth)

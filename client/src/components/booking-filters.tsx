@@ -62,6 +62,13 @@ export function BookingFiltersComponent({ filters, onFiltersChange, staffList = 
     });
   };
 
+  const handlePaymentTypeChange = (paymentType: string) => {
+    onFiltersChange({
+      ...filters,
+      paymentType: paymentType as BookingFilters["paymentType"],
+    });
+  };
+
   const handleReset = () => {
     setStartDate(undefined);
     setEndDate(undefined);
@@ -71,7 +78,7 @@ export function BookingFiltersComponent({ filters, onFiltersChange, staffList = 
     });
   };
 
-  const hasActiveFilters = filters.startDate || filters.endDate || filters.staffId || (filters.status && filters.status !== 'all');
+  const hasActiveFilters = filters.startDate || filters.endDate || filters.staffId || (filters.status && filters.status !== 'all') || (filters.paymentType && filters.paymentType !== 'all');
 
   return (
     <Card className="overflow-visible">
@@ -195,6 +202,24 @@ export function BookingFiltersComponent({ filters, onFiltersChange, staffList = 
               </Select>
             </div>
           )}
+        </div>
+
+        <div className="space-y-2">
+          <Label htmlFor="payment-type">Тип оплаты</Label>
+          <Select
+            value={filters.paymentType || "all"}
+            onValueChange={handlePaymentTypeChange}
+          >
+            <SelectTrigger id="payment-type" data-testid="select-payment-type">
+              <SelectValue placeholder="Все типы" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">Все типы</SelectItem>
+              <SelectItem value="cash">За деньги</SelectItem>
+              <SelectItem value="subscription">По абонементу</SelectItem>
+              <SelectItem value="mixed">Смешанная</SelectItem>
+            </SelectContent>
+          </Select>
         </div>
       </CardContent>
     </Card>

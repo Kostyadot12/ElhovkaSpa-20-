@@ -1,5 +1,5 @@
 import axios, { AxiosInstance } from "axios";
-import { BookingRecord, YClientsApiResponse, Staff, Service, BookingFilters, getBookingStatus } from "@shared/schema";
+import { BookingRecord, YClientsApiResponse, Staff, Service, BookingFilters, getBookingStatus, getPaymentType, calculatePaymentAmount } from "@shared/schema";
 import { storage } from "./storage";
 
 const YCLIENTS_API_BASE = "https://api.yclients.com/api/v1";
@@ -124,7 +124,7 @@ export class YClientsService {
     };
   }
 
-  // Нормализовать BookingRecord: конвертировать строковые даты в unix timestamps
+  // Нормализовать BookingRecord: конвертировать строковые даты в unix timestamps и извлекать payment info
   private normalizeBookingRecord(booking: any): BookingRecord {
     const convertToTimestamp = (value: any): number => {
       if (typeof value === 'number') return value;
@@ -135,10 +135,19 @@ export class YClientsService {
       return 0;
     };
 
+    // Извлекаем payment информацию из services
+    const services = booking.services || [];
+    const paymentType = getPaymentType(services);
+    const paymentAmount = calculatePaymentAmount(services);
+
+    console.log(`[Normalize] Booking ${booking.id}: services=${services.length}, paymentType=${paymentType}, paymentAmount=${paymentAmount}`);
+
     return {
       ...booking,
       datetime: convertToTimestamp(booking.datetime),
       date: convertToTimestamp(booking.date),
+      payment_type: paymentType,
+      payment_amount: paymentAmount,
     };
   }
 
@@ -179,6 +188,7 @@ export class YClientsService {
           endDate,
           staffId: filters.staffId,
           clientId: filters.clientId,
+          paymentType: filters.paymentType && filters.paymentType !== 'all' ? filters.paymentType : undefined,
         });
 
         console.log(`[YClients] Request for past days only, found ${dbBookings.length} bookings in DB (no API call)`);
@@ -209,6 +219,7 @@ export class YClientsService {
         endDate,
         staffId: filters.staffId,
         clientId: filters.clientId,
+        paymentType: filters.paymentType && filters.paymentType !== 'all' ? filters.paymentType : undefined,
       });
 
       console.log(`[YClients] Found ${dbBookings.length} bookings in DB`);
@@ -314,27 +325,30 @@ export class YClientsService {
         ? response.data.data.map(b => this.normalizeBookingRecord(b))
         : [];
 
-      // Filter by status if needed (client-side filtering)
-      let result = {
-        ...response.data,
-        data: normalizedData,
-      };
+      // Filter by status and payment_type if needed (client-side filtering)
+      let filteredData = normalizedData;
       
       if (filters.status && filters.status !== 'all' && response.data.success) {
-        const filteredData = normalizedData.filter(booking => {
+        filteredData = filteredData.filter(booking => {
           const status = getBookingStatus(booking);
           return status === filters.status;
         });
-        
-        result = {
-          ...response.data,
-          data: filteredData,
-          meta: {
-            ...response.data.meta,
-            total_count: filteredData.length,
-          },
-        };
       }
+      
+      if (filters.paymentType && filters.paymentType !== 'all' && response.data.success) {
+        filteredData = filteredData.filter(booking => {
+          return booking.payment_type === filters.paymentType;
+        });
+      }
+      
+      const result = {
+        ...response.data,
+        data: filteredData,
+        meta: {
+          ...response.data.meta,
+          total_count: filteredData.length,
+        },
+      };
 
       return result;
     } catch (error) {
@@ -347,6 +361,7 @@ export class YClientsService {
           endDate: filters.endDate ? parseInt(filters.endDate) : undefined,
           staffId: filters.staffId,
           clientId: filters.clientId,
+          paymentType: filters.paymentType && filters.paymentType !== 'all' ? filters.paymentType : undefined,
         });
 
         if (dbBookings.length > 0) {

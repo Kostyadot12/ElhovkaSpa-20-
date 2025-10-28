@@ -5,7 +5,7 @@ import { EmptyState } from "@/components/empty-state";
 import { BookingsTable } from "@/components/bookings-table";
 import { BookingDetailDialog } from "@/components/booking-detail-dialog";
 import { DashboardStats, BookingRecord, YClientsApiResponse } from "@shared/schema";
-import { Calendar as CalendarIcon, CheckCircle2, Users, TrendingUp, CalendarX, Download, RefreshCw } from "lucide-react";
+import { Calendar as CalendarIcon, CheckCircle2, Users, TrendingUp, CalendarX, Download, RefreshCw, CreditCard, Ticket, DollarSign } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Calendar } from "@/components/ui/calendar";
@@ -59,6 +59,11 @@ export default function Dashboard() {
     confirmedBookings: bookings.filter(b => b.attendance === 0 && b.confirmed === 1).length,
     attendedBookings: bookings.filter(b => b.attendance === 1).length,
     cancelledBookings: bookings.filter(b => b.attendance === 2).length,
+    // Payment statistics
+    subscriptionBookings: bookings.filter(b => b.payment_type === 'subscription').length,
+    cashBookings: bookings.filter(b => b.payment_type === 'cash').length,
+    mixedBookings: bookings.filter(b => b.payment_type === 'mixed').length,
+    totalCashRevenue: bookings.reduce((sum, b) => sum + (b.payment_amount || 0), 0) / 100, // конвертируем копейки в рубли
   };
 
   // Проверить статус загрузки записей за выбранную дату
@@ -87,32 +92,67 @@ export default function Dashboard() {
       {bookingsLoading ? (
         <StatsLoadingSkeleton />
       ) : (
-        <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-4">
-          <StatCard
-            title="Всего записей"
-            value={dateStats.totalBookings}
-            icon={CalendarIcon}
-            testId="stat-total-bookings"
-          />
-          <StatCard
-            title="Подтверждено"
-            value={dateStats.confirmedBookings}
-            icon={CheckCircle2}
-            testId="stat-confirmed-bookings"
-          />
-          <StatCard
-            title="Посещено"
-            value={dateStats.attendedBookings}
-            icon={Users}
-            testId="stat-attended-bookings"
-          />
-          <StatCard
-            title="Отменено"
-            value={dateStats.cancelledBookings}
-            icon={CalendarX}
-            testId="stat-cancelled-bookings"
-          />
-        </div>
+        <>
+          <div>
+            <h2 className="text-lg font-semibold mb-3">Статус записей</h2>
+            <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-4">
+              <StatCard
+                title="Всего записей"
+                value={dateStats.totalBookings}
+                icon={CalendarIcon}
+                testId="stat-total-bookings"
+              />
+              <StatCard
+                title="Подтверждено"
+                value={dateStats.confirmedBookings}
+                icon={CheckCircle2}
+                testId="stat-confirmed-bookings"
+              />
+              <StatCard
+                title="Посещено"
+                value={dateStats.attendedBookings}
+                icon={Users}
+                testId="stat-attended-bookings"
+              />
+              <StatCard
+                title="Отменено"
+                value={dateStats.cancelledBookings}
+                icon={CalendarX}
+                testId="stat-cancelled-bookings"
+              />
+            </div>
+          </div>
+          
+          <div>
+            <h2 className="text-lg font-semibold mb-3">Анализ платежей</h2>
+            <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-4">
+              <StatCard
+                title="По абонементам"
+                value={dateStats.subscriptionBookings}
+                icon={Ticket}
+                testId="stat-subscription-bookings"
+              />
+              <StatCard
+                title="За деньги"
+                value={dateStats.cashBookings}
+                icon={CreditCard}
+                testId="stat-cash-bookings"
+              />
+              <StatCard
+                title="Смешанная"
+                value={dateStats.mixedBookings}
+                icon={DollarSign}
+                testId="stat-mixed-bookings"
+              />
+              <StatCard
+                title="Выручка (руб)"
+                value={Math.round(dateStats.totalCashRevenue).toLocaleString('ru-RU')}
+                icon={DollarSign}
+                testId="stat-cash-revenue"
+              />
+            </div>
+          </div>
+        </>
       )}
 
       <div>

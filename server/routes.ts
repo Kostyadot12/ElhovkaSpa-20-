@@ -126,6 +126,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         staffId: req.query.staff_id ? parseInt(req.query.staff_id as string) : undefined,
         clientId: req.query.client_id ? parseInt(req.query.client_id as string) : undefined,
         status: req.query.status as BookingFilters["status"] | undefined,
+        paymentType: req.query.payment_type as BookingFilters["paymentType"] | undefined,
         page: req.query.page ? parseInt(req.query.page as string) : 1,
         count: req.query.count ? parseInt(req.query.count as string) : 50,
       };
