@@ -1,5 +1,5 @@
 import axios, { AxiosInstance } from "axios";
-import { BookingRecord, YClientsApiResponse, Staff, Service, BookingFilters, getBookingStatus, getPaymentType, calculatePaymentAmount } from "@shared/schema";
+import { BookingRecord, YClientsApiResponse, Staff, Service, BookingFilters, getBookingStatus, getPaymentType, calculatePaymentAmount, DashboardStats } from "@shared/schema";
 import { storage } from "./storage";
 
 const YCLIENTS_API_BASE = "https://api.yclients.com/api/v1";
@@ -135,12 +135,19 @@ export class YClientsService {
       return 0;
     };
 
-    // Извлекаем payment информацию из services
+    // Создаём временный нормализованный объект для определения payment type
+    const tempBooking: BookingRecord = {
+      ...booking,
+      datetime: convertToTimestamp(booking.datetime),
+      date: convertToTimestamp(booking.date),
+    };
+    
+    // Извлекаем payment информацию
     const services = booking.services || [];
-    const paymentType = getPaymentType(services);
+    const paymentType = getPaymentType(tempBooking);
     const paymentAmount = calculatePaymentAmount(services);
 
-    console.log(`[Normalize] Booking ${booking.id}: services=${services.length}, paymentType=${paymentType}, paymentAmount=${paymentAmount}`);
+    console.log(`[Normalize] Booking ${booking.id}: attendance=${booking.attendance}, paid_full=${booking.paid_full}, paymentType=${paymentType}, paymentAmount=${paymentAmount}`);
 
     return {
       ...booking,
@@ -441,14 +448,7 @@ export class YClientsService {
     }
   }
 
-  async getStats(): Promise<{
-    totalBookings: number;
-    confirmedBookings: number;
-    attendedBookings: number;
-    cancelledBookings: number;
-    todayBookings: number;
-    thisWeekBookings: number;
-  }> {
+  async getStats(): Promise<DashboardStats> {
     try {
       // Получаем записи напрямую из БД (без автоматической загрузки из API)
       const dbBookings = await storage.getBookings({});
@@ -468,10 +468,17 @@ export class YClientsService {
         cancelledBookings: 0,
         todayBookings: 0,
         thisWeekBookings: 0,
+        subscriptionBookings: 0,
+        cashBookings: 0,
+        mixedBookings: 0,
+        unpaidBookings: 0,
+        totalCashRevenue: 0,
+        totalUnpaidAmount: 0,
       };
 
       bookings.forEach(booking => {
         const status = getBookingStatus(booking);
+        const paymentType = getPaymentType(booking);
         
         if (status === 'confirmed') stats.confirmedBookings++;
         if (status === 'attended') stats.attendedBookings++;
@@ -483,6 +490,24 @@ export class YClientsService {
         
         if (booking.datetime >= weekStart && booking.datetime < weekEnd) {
           stats.thisWeekBookings++;
+        }
+        
+        // Payment statistics
+        if (paymentType === 'subscription') stats.subscriptionBookings++;
+        if (paymentType === 'cash') stats.cashBookings++;
+        if (paymentType === 'mixed') stats.mixedBookings++;
+        if (paymentType === 'unpaid') stats.unpaidBookings++;
+        
+        // Revenue calculation
+        if (paymentType === 'cash' || paymentType === 'mixed') {
+          const revenue = calculatePaymentAmount(booking.services || []);
+          stats.totalCashRevenue += revenue;
+        }
+        
+        // Unpaid amount calculation - используем cost_to_pay и конвертируем из копеек в рубли
+        if (paymentType === 'unpaid') {
+          const unpaidAmount = calculatePaymentAmount(booking.services || []);
+          stats.totalUnpaidAmount += unpaidAmount;
         }
       });
 
@@ -496,6 +521,12 @@ export class YClientsService {
         cancelledBookings: 0,
         todayBookings: 0,
         thisWeekBookings: 0,
+        subscriptionBookings: 0,
+        cashBookings: 0,
+        mixedBookings: 0,
+        unpaidBookings: 0,
+        totalCashRevenue: 0,
+        totalUnpaidAmount: 0,
       };
     }
   }

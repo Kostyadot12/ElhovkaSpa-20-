@@ -5,7 +5,7 @@ import { EmptyState } from "@/components/empty-state";
 import { BookingsTable } from "@/components/bookings-table";
 import { BookingDetailDialog } from "@/components/booking-detail-dialog";
 import { DashboardStats, BookingRecord, YClientsApiResponse } from "@shared/schema";
-import { Calendar as CalendarIcon, CheckCircle2, Users, CalendarX, Download, RefreshCw, CreditCard, Ticket, DollarSign } from "lucide-react";
+import { Calendar as CalendarIcon, CheckCircle2, Users, CalendarX, Download, RefreshCw, CreditCard, Ticket, DollarSign, AlertCircle } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Calendar } from "@/components/ui/calendar";
@@ -63,7 +63,13 @@ export default function Dashboard() {
     subscriptionBookings: bookings.filter(b => b.payment_type === 'subscription').length,
     cashBookings: bookings.filter(b => b.payment_type === 'cash').length,
     mixedBookings: bookings.filter(b => b.payment_type === 'mixed').length,
-    totalCashRevenue: bookings.reduce((sum, b) => sum + (b.payment_amount || 0), 0) / 100, // конвертируем копейки в рубли
+    unpaidBookings: bookings.filter(b => b.payment_type === 'unpaid').length,
+    totalCashRevenue: bookings
+      .filter(b => b.payment_type === 'cash' || b.payment_type === 'mixed')
+      .reduce((sum, b) => sum + (b.payment_amount || 0), 0) / 100, // считаем только cash и mixed, конвертируем копейки в рубли
+    totalUnpaidAmount: bookings
+      .filter(b => b.payment_type === 'unpaid')
+      .reduce((sum, b) => sum + (b.payment_amount || 0), 0) / 100, // используем payment_amount и конвертируем копейки в рубли
   };
 
   // Проверить статус загрузки записей за выбранную дату
@@ -125,7 +131,7 @@ export default function Dashboard() {
           
           <div>
             <h2 className="text-lg font-semibold mb-3">Анализ платежей</h2>
-            <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-4">
+            <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
               <StatCard
                 title="По абонементам"
                 value={dateStats.subscriptionBookings}
@@ -145,10 +151,22 @@ export default function Dashboard() {
                 testId="stat-mixed-bookings"
               />
               <StatCard
+                title="Не оплачено"
+                value={dateStats.unpaidBookings}
+                icon={AlertCircle}
+                testId="stat-unpaid-bookings"
+              />
+              <StatCard
                 title="Выручка (руб)"
                 value={Math.round(dateStats.totalCashRevenue).toLocaleString('ru-RU')}
                 icon={DollarSign}
                 testId="stat-cash-revenue"
+              />
+              <StatCard
+                title="Долг (руб)"
+                value={Math.round(dateStats.totalUnpaidAmount).toLocaleString('ru-RU')}
+                icon={AlertCircle}
+                testId="stat-unpaid-amount"
               />
             </div>
           </div>

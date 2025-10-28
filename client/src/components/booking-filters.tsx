@@ -218,6 +218,7 @@ export function BookingFiltersComponent({ filters, onFiltersChange, staffList = 
               <SelectItem value="cash">За деньги</SelectItem>
               <SelectItem value="subscription">По абонементу</SelectItem>
               <SelectItem value="mixed">Смешанная</SelectItem>
+              <SelectItem value="unpaid">Не оплачено</SelectItem>
             </SelectContent>
           </Select>
         </div>

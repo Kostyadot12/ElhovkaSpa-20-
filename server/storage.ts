@@ -31,7 +31,7 @@ export interface IStorage {
     endDate?: number;
     staffId?: number;
     clientId?: number;
-    paymentType?: 'cash' | 'subscription' | 'mixed';
+    paymentType?: 'cash' | 'subscription' | 'mixed' | 'unpaid';
   }): Promise<Booking[]>;
   upsertBooking(booking: BookingRecord): Promise<Booking>;
   upsertBookings(bookings: BookingRecord[]): Promise<Booking[]>;
@@ -77,7 +77,7 @@ export class DbStorage implements IStorage {
     endDate?: number;
     staffId?: number;
     clientId?: number;
-    paymentType?: 'cash' | 'subscription' | 'mixed';
+    paymentType?: 'cash' | 'subscription' | 'mixed' | 'unpaid';
   }): Promise<Booking[]> {
     const conditions = [];
     
@@ -122,6 +122,7 @@ export class DbStorage implements IStorage {
       seanceLength: bookingRecord.seance_length,
       length: bookingRecord.length,
       deleted: bookingRecord.deleted,
+      paidFull: bookingRecord.paid_full ?? 0,
       paymentType: (bookingRecord as any).payment_type || null,
       paymentAmount: (bookingRecord as any).payment_amount || 0,
       fullData: bookingRecord as any,
@@ -162,6 +163,7 @@ export class DbStorage implements IStorage {
       seanceLength: bookingRecord.seance_length,
       length: bookingRecord.length,
       deleted: bookingRecord.deleted,
+      paidFull: bookingRecord.paid_full ?? 0,
       paymentType: (bookingRecord as any).payment_type || null,
       paymentAmount: (bookingRecord as any).payment_amount || 0,
       fullData: bookingRecord as any,

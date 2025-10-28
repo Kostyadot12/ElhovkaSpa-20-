@@ -20,9 +20,10 @@ export const bookings = pgTable("bookings", {
   seanceLength: integer("seance_length"),
   length: integer("length"),
   deleted: boolean("deleted").default(false),
+  paidFull: integer("paid_full").default(0), // Статус оплаты из API (0 = не оплачено, 1 = оплачено)
   
   // Payment information
-  paymentType: varchar("payment_type", { length: 50 }), // 'subscription' | 'cash' | 'mixed'
+  paymentType: varchar("payment_type", { length: 50 }), // 'subscription' | 'cash' | 'mixed' | 'unpaid'
   paymentAmount: integer("payment_amount").default(0), // Сумма оплаты в копейках
   
   // Full record data as JSON
@@ -135,7 +136,9 @@ export interface DashboardStats {
   subscriptionBookings: number;
   cashBookings: number;
   mixedBookings: number;
+  unpaidBookings: number;
   totalCashRevenue: number; // В рублях (уже конвертировано из копеек)
+  totalUnpaidAmount: number; // В рублях - сумма неоплаченных записей
 }
 
 // Filter Parameters
@@ -145,7 +148,7 @@ export interface BookingFilters {
   staffId?: number;
   clientId?: number;
   status?: 'all' | 'confirmed' | 'attended' | 'cancelled' | 'pending';
-  paymentType?: 'all' | 'cash' | 'subscription' | 'mixed';
+  paymentType?: 'all' | 'cash' | 'subscription' | 'mixed' | 'unpaid';
   page?: number;
   count?: number;
 }
@@ -173,10 +176,18 @@ export function getBookingStatusLabel(status: BookingStatus): string {
 }
 
 // Payment Type
-export type PaymentType = 'subscription' | 'cash' | 'mixed';
+export type PaymentType = 'subscription' | 'cash' | 'mixed' | 'unpaid';
 
-export function getPaymentType(services: Service[]): PaymentType {
-  if (!services || services.length === 0) return 'cash';
+export function getPaymentType(booking: BookingRecord): PaymentType {
+  // Если клиент не пришёл (no-show: attendance = -1) - запись неоплачена
+  if (booking.attendance === -1 || booking.visit_attendance === -1) return 'unpaid';
+  
+  // Если paid_full = 0 - запись не оплачена (долг)
+  if (booking.paid_full === 0) return 'unpaid';
+  
+  // Если paid_full = 1 - определяем тип оплаты по services
+  const services = booking.services || [];
+  if (services.length === 0) return 'unpaid';
   
   let hasSubscription = false;
   let hasCash = false;
@@ -208,7 +219,8 @@ export function getPaymentTypeLabel(type: PaymentType): string {
   const labels: Record<PaymentType, string> = {
     subscription: 'Абонемент',
     cash: 'Деньги',
-    mixed: 'Смешанная'
+    mixed: 'Смешанная',
+    unpaid: 'Не оплачено'
   };
   return labels[type];
 }

@@ -57,6 +57,7 @@ export function BookingsTable({ bookings, onViewDetails }: BookingsTableProps) {
                 cash: "bg-green-50 dark:bg-green-950/20",
                 subscription: "bg-amber-50 dark:bg-amber-950/20",
                 mixed: "bg-orange-50 dark:bg-orange-950/20",
+                unpaid: "bg-red-50 dark:bg-red-950/20",
               }[paymentType];
 
               const handleRowClick = () => onViewDetails?.(booking);
