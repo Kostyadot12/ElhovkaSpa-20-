@@ -6,11 +6,9 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { Button } from "@/components/ui/button";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { BookingStatusBadge } from "./booking-status-badge";
 import { BookingRecord, getBookingStatus } from "@shared/schema";
-import { Eye } from "lucide-react";
 import { format } from "date-fns";
 import { ru } from "date-fns/locale";
 import { cn } from "@/lib/utils";
@@ -42,7 +40,6 @@ export function BookingsTable({ bookings, onViewDetails }: BookingsTableProps) {
               <TableHead className="font-semibold text-xs uppercase tracking-wider">Сотрудник</TableHead>
               <TableHead className="font-semibold text-xs uppercase tracking-wider">Услуги</TableHead>
               <TableHead className="font-semibold text-xs uppercase tracking-wider">Статус</TableHead>
-              <TableHead className="font-semibold text-xs uppercase tracking-wider text-right">Действия</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -62,10 +59,23 @@ export function BookingsTable({ bookings, onViewDetails }: BookingsTableProps) {
                 mixed: "bg-orange-50 dark:bg-orange-950/20",
               }[paymentType];
 
+              const handleRowClick = () => onViewDetails?.(booking);
+              const handleKeyDown = (e: React.KeyboardEvent) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  handleRowClick();
+                }
+              };
+
               return (
                 <TableRow 
                   key={booking.id} 
-                  className={cn("hover-elevate", paymentBgClass)} 
+                  className={cn("hover-elevate cursor-pointer focus-visible:ring-2 focus-visible:ring-primary", paymentBgClass)} 
+                  onClick={handleRowClick}
+                  onKeyDown={handleKeyDown}
+                  tabIndex={0}
+                  role="button"
+                  aria-label={`Открыть детали записи ${clientName} на ${format(bookingDate, "d MMMM HH:mm", { locale: ru })}`}
                   data-testid={`row-booking-${booking.id}`}
                 >
                   <TableCell className="font-mono text-sm" data-testid={`text-id-${booking.id}`}>
@@ -126,16 +136,6 @@ export function BookingsTable({ bookings, onViewDetails }: BookingsTableProps) {
                   </TableCell>
                   <TableCell>
                     <BookingStatusBadge status={status} />
-                  </TableCell>
-                  <TableCell className="text-right">
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => onViewDetails?.(booking)}
-                      data-testid={`button-view-${booking.id}`}
-                    >
-                      <Eye className="h-4 w-4" />
-                    </Button>
                   </TableCell>
                 </TableRow>
               );
