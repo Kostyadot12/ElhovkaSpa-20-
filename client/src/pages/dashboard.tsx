@@ -107,6 +107,20 @@ export default function Dashboard() {
   // Вычислить общую выручку
   dateStats.totalRevenue = dateStats.totalCashRevenue + dateStats.totalSubscriptionRevenue;
 
+  // Статистика посещаемости (только для пришедших клиентов, attendance = 1)
+  const attendedBookings = bookings.filter(b => b.attendance === 1);
+  const attendedWithSubscription = attendedBookings.filter(b => b.payment_type === 'subscription').length;
+  const attendedWithCash = attendedBookings.filter(b => b.payment_type === 'cash' || b.payment_type === 'mixed').length;
+  const attendedTotal = attendedBookings.length;
+  
+  const attendanceStats = {
+    total: attendedTotal,
+    subscriptionCount: attendedWithSubscription,
+    cashCount: attendedWithCash,
+    subscriptionPercent: attendedTotal > 0 ? Math.round((attendedWithSubscription / attendedTotal) * 100) : 0,
+    cashPercent: attendedTotal > 0 ? Math.round((attendedWithCash / attendedTotal) * 100) : 0,
+  };
+
   // Проверить статус загрузки записей за выбранную дату
   const dateString = formatDateForAPI(selectedDate);
   const { data: dateStatus, refetch: refetchStatus } = useQuery<{
@@ -221,6 +235,34 @@ export default function Dashboard() {
                 value={Math.round(dateStats.totalUnpaidAmount).toLocaleString('ru-RU')}
                 icon={AlertCircle}
                 testId="stat-unpaid-amount"
+              />
+            </div>
+          </div>
+
+          <div>
+            <h2 className="text-lg font-semibold mb-3">Анализ посещений</h2>
+            <p className="text-sm text-muted-foreground mb-3">Процентное соотношение по типам оплаты среди пришедших клиентов</p>
+            <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
+              <StatCard
+                title="Оплатили по абонементу"
+                description={`${attendanceStats.subscriptionCount} из ${attendanceStats.total} клиентов`}
+                value={`${attendanceStats.subscriptionPercent}%`}
+                icon={Ticket}
+                testId="stat-attended-subscription-percent"
+              />
+              <StatCard
+                title="Оплатили деньгами"
+                description={`${attendanceStats.cashCount} из ${attendanceStats.total} клиентов`}
+                value={`${attendanceStats.cashPercent}%`}
+                icon={CreditCard}
+                testId="stat-attended-cash-percent"
+              />
+              <StatCard
+                title="Всего посетило"
+                description="Клиенты с attendance = 1"
+                value={attendanceStats.total}
+                icon={Users}
+                testId="stat-attended-total"
               />
             </div>
           </div>
