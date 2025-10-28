@@ -216,7 +216,8 @@ export default function Dashboard() {
                 testId="stat-total-revenue"
               />
               <StatCard
-                title="Долг (руб)"
+                title="Не пришли (руб)"
+                description="Клиенты записались, но не явились (no-show)"
                 value={Math.round(dateStats.totalUnpaidAmount).toLocaleString('ru-RU')}
                 icon={AlertCircle}
                 testId="stat-unpaid-amount"
