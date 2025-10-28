@@ -50,6 +50,20 @@ function getServicesCost(booking: BookingRecord): number {
   }, 0);
 }
 
+// Helper: получить стоимость услуг, оплаченных абонементом (cost_to_pay = 0)
+function getSubscriptionServicesCost(booking: BookingRecord): number {
+  if (!booking.services || booking.services.length === 0) return 0;
+  
+  return booking.services.reduce((total, service) => {
+    // Если услуга оплачена абонементом (cost_to_pay = 0), берем ее полную стоимость
+    if (service.cost_to_pay === 0) {
+      const cost = service.first_cost ?? service.cost ?? 0;
+      return total + cost;
+    }
+    return total;
+  }, 0);
+}
+
 export default function Dashboard() {
   const [selectedDate, setSelectedDate] = useState<Date>(getYesterdayDate());
   const [selectedBooking, setSelectedBooking] = useState<BookingRecord | null>(null);
@@ -78,10 +92,10 @@ export default function Dashboard() {
     totalCashRevenue: bookings
       .filter(b => b.payment_type === 'cash' || b.payment_type === 'mixed')
       .reduce((sum, b) => sum + (b.payment_amount || 0), 0) / 100,
-    // Выручка по абонементам (полная стоимость услуг)
+    // Выручка по абонементам (стоимость услуг с cost_to_pay = 0)
     totalSubscriptionRevenue: bookings
-      .filter(b => b.payment_type === 'subscription')
-      .reduce((sum, b) => sum + getServicesCost(b), 0) / 100,
+      .filter(b => b.payment_type === 'subscription' || b.payment_type === 'mixed')
+      .reduce((sum, b) => sum + getSubscriptionServicesCost(b), 0) / 100,
     // Общая выручка (деньги + абонементы)
     totalRevenue: 0, // будет вычислено ниже
     // Долг
