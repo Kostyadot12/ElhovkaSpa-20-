@@ -8,14 +8,17 @@ const TODAY_CACHE_MINUTES = 10; // Сегодняшние записи кэши�
 export class YClientsService {
   private client: AxiosInstance;
   private partnerToken: string;
+  private userToken: string;
   private companyId: string;
 
   constructor() {
     this.partnerToken = process.env.YCLIENTS_PARTNER_TOKEN || "";
+    this.userToken = process.env.YCLIENTS_USER_TOKEN || "";
     this.companyId = process.env.YCLIENTS_COMPANY_ID || "";
 
-    if (!this.partnerToken || !this.companyId) {
+    if (!this.partnerToken || !this.userToken || !this.companyId) {
       console.error("YClients credentials not configured");
+      console.error(`Partner Token: ${this.partnerToken ? 'set' : 'missing'}, User Token: ${this.userToken ? 'set' : 'missing'}, Company ID: ${this.companyId ? 'set' : 'missing'}`);
     }
 
     this.client = axios.create({
@@ -23,6 +26,7 @@ export class YClientsService {
       headers: {
         "Accept": "application/vnd.yclients.v2+json",
         "Authorization": `Bearer ${this.partnerToken}`,
+        "User-Token": this.userToken,
         "Content-Type": "application/json",
       },
       timeout: 30000,
