@@ -86,6 +86,9 @@ Fullstack JavaScript приложение для интеграции с YClient
   - `backfillDate(date)` метод с пагинацией для загрузки записей за любой день
   - `checkDateStatus(date)` метод для проверки наличия данных в БД
   - **КРИТИЧНО**: При загрузке сначала удаляются все старые записи за эту дату, затем загружаются свежие (избегает устаревших данных)
+  - **Moscow Time (UTC+3) offset**: `getDateRange()` корректно вычисляет boundaries дня в московском времени
+  - Delete range: `moscowMidnight = Date.UTC(year, month-1, day) - (3 * 3600 * 1000)`
+  - Это гарантирует что удаляются ВСЕ записи дня включая ранние утренние (00:00-02:59 MSK)
   - Endpoints: `POST /api/bookings/backfill-date` и `GET /api/bookings/date-status`
   - **Протестировано**: 113 записей за 27.10.2025, 127 записей за 26.10.2025
   - TanStack Query cache invalidation через predicate для автоматического обновления UI

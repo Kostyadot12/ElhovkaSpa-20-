@@ -29,13 +29,20 @@ function getYesterdayRange(): { startDate: string; endDate: string; startTimesta
 }
 
 // Helper: получить диапазон дат для произвольного дня (YYYY-MM-DD)
-// КРИТИЧНО: Используем UTC чтобы избежать timezone mismatch с YClients API
+// КРИТИЧНО: YClients API использует Moscow Time (UTC+3)
+// Нужно получить timestamps для полуночи Moscow Time, а не UTC
 function getDateRange(dateString: string): { startDate: string; endDate: string; startTimestamp: number; endTimestamp: number } {
   // Парсим дату в формате YYYY-MM-DD
   const [year, month, day] = dateString.split('-').map(Number);
   
-  // Используем Date.UTC для получения корректных timestamp независимо от timezone
-  const startTimestamp = Math.floor(Date.UTC(year, month - 1, day) / 1000);
+  // Получаем полночь UTC для этой даты
+  const utcMidnight = Date.UTC(year, month - 1, day);
+  
+  // Сдвигаем на -3 часа чтобы получить полночь по Москве
+  // Потому что Moscow Time = UTC+3, значит UTC midnight - 3 hours = MSK 00:00
+  const moscowMidnight = utcMidnight - (3 * 3600 * 1000);
+  
+  const startTimestamp = Math.floor(moscowMidnight / 1000);
   const endTimestamp = startTimestamp + 86400 - 1;
   
   return { 
