@@ -92,13 +92,13 @@ export default function Dashboard() {
     totalCashRevenue: bookings
       .filter(b => b.payment_type === 'cash' || b.payment_type === 'mixed')
       .reduce((sum, b) => sum + (b.payment_amount || 0), 0),
-    // Выручка по абонементам (стоимость услуг с cost_to_pay = 0) - first_cost в копейках
+    // Выручка по абонементам (стоимость услуг с cost_to_pay = 0) - first_cost уже в рублях
     totalSubscriptionRevenue: bookings
       .filter(b => b.payment_type === 'subscription' || b.payment_type === 'mixed')
-      .reduce((sum, b) => sum + getSubscriptionServicesCost(b), 0) / 100,
+      .reduce((sum, b) => sum + getSubscriptionServicesCost(b), 0),
     // Общая выручка (деньги + абонементы)
     totalRevenue: 0, // будет вычислено ниже
-    // Долг - payment_amount уже в рублях
+    // Не пришли - payment_amount уже в рублях
     totalUnpaidAmount: bookings
       .filter(b => b.payment_type === 'unpaid')
       .reduce((sum, b) => sum + (b.payment_amount || 0), 0),
