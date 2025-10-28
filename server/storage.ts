@@ -7,7 +7,10 @@ import {
   type InsertUser, 
   type Booking,
   type BookingRecord,
+  type GoodsTransaction,
+  type InsertGoodsTransaction,
   bookings,
+  goodsTransactions,
   users 
 } from "@shared/schema";
 
@@ -37,6 +40,16 @@ export interface IStorage {
   upsertBookings(bookings: BookingRecord[]): Promise<Booking[]>;
   getBookingsUpdatedBefore(timestamp: Date): Promise<Booking[]>;
   getBookingsForDate(date: number): Promise<Booking[]>;
+  
+  // Goods Transactions methods
+  getGoodsTransactions(filters: {
+    startDate?: number;
+    endDate?: number;
+    staffId?: number;
+    isSubscription?: boolean;
+  }): Promise<GoodsTransaction[]>;
+  upsertGoodsTransaction(transaction: InsertGoodsTransaction): Promise<GoodsTransaction>;
+  upsertGoodsTransactions(transactions: InsertGoodsTransaction[]): Promise<GoodsTransaction[]>;
 }
 
 // Helper function to convert datetime to unix timestamp
@@ -221,6 +234,92 @@ export class DbStorage implements IStorage {
     return await db.select().from(bookings)
       .where(eq(bookings.date, date))
       .orderBy(bookings.datetime);
+  }
+
+  // Goods Transactions methods
+  async getGoodsTransactions(filters: {
+    startDate?: number;
+    endDate?: number;
+    staffId?: number;
+    isSubscription?: boolean;
+  }): Promise<GoodsTransaction[]> {
+    const conditions = [];
+    
+    if (filters.startDate) {
+      conditions.push(gte(goodsTransactions.date, filters.startDate));
+    }
+    if (filters.endDate) {
+      conditions.push(lte(goodsTransactions.date, filters.endDate));
+    }
+    if (filters.staffId) {
+      conditions.push(eq(goodsTransactions.staffId, filters.staffId));
+    }
+    if (filters.isSubscription !== undefined) {
+      conditions.push(eq(goodsTransactions.isSubscription, filters.isSubscription));
+    }
+
+    if (conditions.length === 0) {
+      return await db.select().from(goodsTransactions).orderBy(goodsTransactions.date);
+    }
+
+    return await db.select().from(goodsTransactions)
+      .where(and(...conditions))
+      .orderBy(goodsTransactions.date);
+  }
+
+  async upsertGoodsTransaction(transaction: InsertGoodsTransaction): Promise<GoodsTransaction> {
+    const result = await db
+      .insert(goodsTransactions)
+      .values(transaction)
+      .onConflictDoUpdate({
+        target: goodsTransactions.transactionId,
+        set: {
+          ...transaction,
+          updatedAt: new Date(),
+        },
+      })
+      .returning();
+
+    return result[0];
+  }
+
+  async upsertGoodsTransactions(transactions: InsertGoodsTransaction[]): Promise<GoodsTransaction[]> {
+    if (transactions.length === 0) return [];
+
+    // Insert in batches for better performance
+    const batchSize = 100;
+    const results: GoodsTransaction[] = [];
+
+    for (let i = 0; i < transactions.length; i += batchSize) {
+      const batch = transactions.slice(i, i + batchSize);
+      const batchResults = await db
+        .insert(goodsTransactions)
+        .values(batch)
+        .onConflictDoUpdate({
+          target: goodsTransactions.transactionId,
+          set: {
+            bookingId: sql`excluded.booking_id`,
+            staffId: sql`excluded.staff_id`,
+            clientId: sql`excluded.client_id`,
+            goodId: sql`excluded.good_id`,
+            title: sql`excluded.title`,
+            cost: sql`excluded.cost`,
+            amount: sql`excluded.amount`,
+            isSubscription: sql`excluded.is_subscription`,
+            isCertificate: sql`excluded.is_certificate`,
+            loyaltyAbonementId: sql`excluded.loyalty_abonement_id`,
+            loyaltyCertificateId: sql`excluded.loyalty_certificate_id`,
+            date: sql`excluded.date`,
+            fullData: sql`excluded.full_data`,
+            updatedAt: new Date(),
+          },
+        })
+        .returning();
+      
+      results.push(...batchResults);
+    }
+
+    return results;
   }
 }
 

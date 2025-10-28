@@ -193,59 +193,6 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  // ВРЕМЕННЫЙ endpoint для исследования goods_transactions
-  app.get("/api/debug/goods-transactions", async (req, res) => {
-    try {
-      const { date } = req.query;
-      const targetDate = date ? date as string : new Date().toISOString().split('T')[0];
-      
-      console.log(`[DEBUG] Fetching bookings for ${targetDate} to analyze goods_transactions`);
-      
-      // Загружаем записи за указанную дату
-      const result = await yclientsService.getBookings({
-        startDate: targetDate,
-        endDate: targetDate,
-        count: 1000,
-      });
-
-      // Фильтруем только записи с goods_transactions
-      const bookingsWithGoods = result.data.filter((b: any) => 
-        b.goods_transactions && b.goods_transactions.length > 0
-      );
-
-      console.log(`[DEBUG] Found ${bookingsWithGoods.length} bookings with goods_transactions out of ${result.data.length} total`);
-
-      // Возвращаем детальную информацию
-      res.json({
-        success: true,
-        date: targetDate,
-        total_bookings: result.data.length,
-        bookings_with_goods: bookingsWithGoods.length,
-        examples: bookingsWithGoods.slice(0, 5).map((b: any) => ({
-          id: b.id,
-          staff_id: b.staff_id,
-          staff_name: b.staff?.name,
-          client_name: b.client?.name || b.clients?.[0]?.name,
-          attendance: b.attendance,
-          paid_full: b.paid_full,
-          payment_type: b.payment_type,
-          goods_transactions: b.goods_transactions,
-          services: b.services?.map((s: any) => ({
-            title: s.title,
-            cost: s.cost,
-            cost_to_pay: s.cost_to_pay,
-          })),
-        })),
-      });
-    } catch (error: any) {
-      console.error("Error in /api/debug/goods-transactions:", error);
-      res.status(500).json({
-        success: false,
-        message: error.message || "Failed to fetch goods transactions",
-      });
-    }
-  });
-
   const httpServer = createServer(app);
   return httpServer;
 }

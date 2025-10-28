@@ -149,12 +149,6 @@ export class YClientsService {
 
     console.log(`[Normalize] Booking ${booking.id}: attendance=${booking.attendance}, paid_full=${booking.paid_full}, paymentType=${paymentType}, paymentAmount=${paymentAmount}`);
 
-    // ВРЕМЕННО: Логируем goods_transactions для исследования
-    if (booking.goods_transactions && booking.goods_transactions.length > 0) {
-      console.log(`[GOODS_TRANSACTIONS] Booking ${booking.id} has ${booking.goods_transactions.length} transactions:`);
-      console.log(JSON.stringify(booking.goods_transactions, null, 2));
-    }
-
     return {
       ...booking,
       datetime: convertToTimestamp(booking.datetime),

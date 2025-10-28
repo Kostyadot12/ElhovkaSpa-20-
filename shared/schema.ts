@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { pgTable, text, varchar, integer, boolean, timestamp, jsonb } from "drizzle-orm/pg-core";
+import { pgTable, text, varchar, integer, boolean, timestamp, jsonb, serial } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 
@@ -34,12 +34,50 @@ export const bookings = pgTable("bookings", {
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 });
 
+// YClients Goods Transactions (продажи товаров/абонементов)
+export const goodsTransactions = pgTable("goods_transactions", {
+  id: serial("id").primaryKey(),
+  transactionId: integer("transaction_id").notNull().unique(), // ID из YClients API
+  bookingId: integer("booking_id").notNull(),
+  staffId: integer("staff_id").notNull(),
+  clientId: integer("client_id"),
+  
+  // Детали товара
+  goodId: integer("good_id").notNull(),
+  title: text("title").notNull(),
+  cost: integer("cost").default(0), // В рублях
+  amount: integer("amount").default(0), // -1 = списание, >0 = покупка
+  
+  // Флаги типа товара
+  isSubscription: boolean("is_subscription").default(false), // loyalty_abonement_id > 0
+  isCertificate: boolean("is_certificate").default(false), // loyalty_certificate_id > 0
+  loyaltyAbonementId: integer("loyalty_abonement_id").default(0),
+  loyaltyCertificateId: integer("loyalty_certificate_id").default(0),
+  
+  // Даты
+  date: integer("date").notNull(), // Дата записи (из booking)
+  
+  // Полные данные транзакции
+  fullData: jsonb("full_data").notNull(),
+  
+  // Timestamps
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
 export const insertBookingSchema = createInsertSchema(bookings).omit({
   id: true,
 });
 
 export type InsertBooking = z.infer<typeof insertBookingSchema>;
 export type Booking = typeof bookings.$inferSelect;
+
+export const insertGoodsTransactionSchema = createInsertSchema(goodsTransactions).omit({
+  id: true,
+});
+
+export type InsertGoodsTransaction = z.infer<typeof insertGoodsTransactionSchema>;
+export type GoodsTransaction = typeof goodsTransactions.$inferSelect;
 
 // YClients Service Schema
 export interface Service {
@@ -239,3 +277,32 @@ export const insertUserSchema = createInsertSchema(users).pick({
 
 export type InsertUser = z.infer<typeof insertUserSchema>;
 export type User = typeof users.$inferSelect;
+
+// Administrator Analytics Types
+export interface AdminStats {
+  staffId: number;
+  staffName: string;
+  potential: number; // Клиенты пришедшие БЕЗ абонемента
+  sold: number; // Продано абонементов
+  conversionRate: number; // Процент конверсии
+  revenue: number; // Выручка от продажи абонементов (руб)
+  averageTicket: number; // Средний чек абонемента (руб)
+}
+
+export interface AdminAnalyticsSummary {
+  totalPotential: number;
+  totalSold: number;
+  conversionRate: number;
+  totalRevenue: number;
+  averageTicket: number;
+}
+
+export interface AdminAnalyticsResponse {
+  success: boolean;
+  summary: AdminAnalyticsSummary;
+  adminStats: AdminStats[];
+  dateRange: {
+    startDate: string;
+    endDate: string;
+  };
+}
