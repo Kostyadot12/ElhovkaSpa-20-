@@ -410,9 +410,9 @@ export class YClientsService {
     thisWeekBookings: number;
   }> {
     try {
-      // Получаем записи (используя умное кэширование)
-      const response = await this.getBookings({ count: 300, page: 1 });
-      const bookings = response.data || [];
+      // Получаем записи напрямую из БД (без автоматической загрузки из API)
+      const dbBookings = await storage.getBookings({});
+      const bookings = dbBookings.map(b => b.fullData as unknown as BookingRecord);
 
       const now = new Date();
       const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime() / 1000;
