@@ -40,7 +40,17 @@ The application follows a modular, component-based architecture with a clear sep
 
 ### Feature Specifications
 - **Booking Statuses**: `confirmed`, `attended`, `cancelled`, `pending`, `no-show`.
-- **Payment Types**: `cash` (cost_to_pay > 0), `subscription` (cost_to_pay = 0 && paid_full = 1), `mixed` (part subscription, part cash).
+- **Payment Types**: 
+  - `cash`: paid_full = 1 AND all services have cost_to_pay > 0
+  - `subscription`: paid_full = 1 AND all services have cost_to_pay = 0
+  - `mixed`: paid_full = 1 AND some services have cost_to_pay = 0, others > 0
+  - `unpaid`: attendance = -1 (no-show) OR paid_full = 0 (debt)
+- **Revenue Calculation**: Only `cash` and `mixed` bookings contribute to totalCashRevenue; `unpaid` bookings are excluded
+- **Unpaid Tracking**: 
+  - Dashboard displays count of unpaid bookings and total debt amount
+  - Red highlighting (bg-red-50) for unpaid rows in table
+  - Filter option "Не оплачено" to view only unpaid bookings
+  - Database field `paidFull` stores YClients API `paid_full` status
 
 ## External Dependencies
 - **YClients REST API**: For fetching booking, staff, and service data.
