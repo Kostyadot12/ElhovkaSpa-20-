@@ -1,7 +1,7 @@
 # YClients Dashboard
 
 ## Overview
-This is a full-stack JavaScript application designed to integrate with the YClients API. Its primary purpose is to display client bookings, allow filtering by various criteria, and provide detailed information for each booking. The project aims to offer a comprehensive dashboard for managing and analyzing booking data, including payment analysis (subscriptions vs. cash). It is built for production, featuring robust caching, error handling, and a user-friendly interface.
+This is a full-stack JavaScript application designed to integrate with the YClients API. Its primary purpose is to display client bookings, allow filtering by various criteria, and provide detailed information for each booking. The project aims to offer a comprehensive dashboard for managing and analyzing booking data, including payment analysis (subscriptions vs. cash) and administrator effectiveness tracking. It is built for production, featuring robust caching, error handling, and a user-friendly interface.
 
 ## User Preferences
 - I prefer simple language and clear explanations.
@@ -56,6 +56,22 @@ The application follows a modular, component-based architecture with a clear sep
   - Red highlighting (bg-red-50) for unpaid rows in table
   - Filter option "Не оплачено" to view only unpaid bookings
   - Database field `paidFull` stores YClients API `paid_full` status
+- **Administrator Analytics** (NEW):
+  - Track administrator effectiveness in selling subscriptions to walk-in clients
+  - **Goods Transactions**: Automatically saved from `goods_transactions` field in YClients API
+    - `goodId`: Nullable (manual goods may lack good_id)
+    - `isSubscription`: True when `loyalty_abonement_id > 0`
+    - `amount`: Negative for usage (-1), positive for purchase (>0)
+  - **Metrics**:
+    - **Potential**: Clients who came WITHOUT subscription (attendance=1, paymentType='cash')
+    - **Sold**: Subscriptions purchased (isSubscription=true, amount>0) by potential clients
+    - **Conversion Rate**: (sold / potential) × 100%
+    - **Revenue**: Total from subscription sales (in rubles)
+    - **Average Ticket**: Average subscription price
+  - **UI Features**:
+    - Date range selector with presets (this week, last week, this month)
+    - Summary statistics cards
+    - Ranking table by revenue with conversion rate badges
 
 ## External Dependencies
 - **YClients REST API**: For fetching booking, staff, and service data.
