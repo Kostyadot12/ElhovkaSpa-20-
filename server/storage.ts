@@ -62,6 +62,36 @@ function convertToTimestamp(value: any): number {
   return 0;
 }
 
+// Helper function to parse goods_transactions from booking record
+function parseGoodsTransactions(bookingRecord: BookingRecord): InsertGoodsTransaction[] {
+  const transactions: InsertGoodsTransaction[] = [];
+  const goodsTransactionsData = bookingRecord.goods_transactions || [];
+  
+  for (const transaction of goodsTransactionsData) {
+    const isSubscription = (transaction.loyalty_abonement_id && transaction.loyalty_abonement_id > 0) || false;
+    const isCertificate = (transaction.loyalty_certificate_id && transaction.loyalty_certificate_id > 0) || false;
+    
+    transactions.push({
+      transactionId: transaction.id,
+      bookingId: bookingRecord.id,
+      staffId: bookingRecord.staff_id,
+      clientId: bookingRecord.client?.id || bookingRecord.clients?.[0]?.id || null,
+      goodId: transaction.good_id || null,
+      title: transaction.title || '',
+      cost: transaction.cost || 0,
+      amount: transaction.amount || 0,
+      isSubscription,
+      isCertificate,
+      loyaltyAbonementId: transaction.loyalty_abonement_id || null,
+      loyaltyCertificateId: transaction.loyalty_certificate_id || null,
+      date: convertToTimestamp(bookingRecord.datetime),
+      fullData: transaction as any,
+    });
+  }
+  
+  return transactions;
+}
+
 export class DbStorage implements IStorage {
   // User methods
   async getUser(id: string): Promise<User | undefined> {
@@ -219,6 +249,18 @@ export class DbStorage implements IStorage {
         .returning();
       
       results.push(...batchResults);
+    }
+
+    // Parse and save goods_transactions from all booking records
+    const allTransactions: InsertGoodsTransaction[] = [];
+    for (const bookingRecord of bookingRecords) {
+      const transactions = parseGoodsTransactions(bookingRecord);
+      allTransactions.push(...transactions);
+    }
+    
+    // Save all transactions in one batch
+    if (allTransactions.length > 0) {
+      await this.upsertGoodsTransactions(allTransactions);
     }
 
     return results;

@@ -43,7 +43,7 @@ export const goodsTransactions = pgTable("goods_transactions", {
   clientId: integer("client_id"),
   
   // Детали товара
-  goodId: integer("good_id").notNull(),
+  goodId: integer("good_id"), // Nullable - может отсутствовать для manual goods
   title: text("title").notNull(),
   cost: integer("cost").default(0), // В рублях
   amount: integer("amount").default(0), // -1 = списание, >0 = покупка

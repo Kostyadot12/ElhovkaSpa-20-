@@ -2,6 +2,7 @@ import type { Express } from "express";
 import { createServer, type Server } from "http";
 import rateLimit from "express-rate-limit";
 import { yclientsService } from "./yclients-service";
+import { adminAnalyticsService } from "./admin-analytics-service";
 import { BookingFilters } from "@shared/schema";
 
 // Rate limiters for different endpoint types
@@ -189,6 +190,42 @@ export async function registerRoutes(app: Express): Promise<Server> {
         success: false,
         data: [],
         meta: { message: "Failed to fetch services" },
+      });
+    }
+  });
+
+  // Get admin analytics - эффективность администраторов в продаже абонементов
+  app.get("/api/admin-analytics", costlyLimiter, async (req, res) => {
+    try {
+      const startDate = req.query.start_date as string | undefined;
+      const endDate = req.query.end_date as string | undefined;
+
+      if (!startDate || !endDate) {
+        return res.status(400).json({
+          success: false,
+          message: "start_date and end_date parameters are required (format: YYYY-MM-DD)",
+        });
+      }
+
+      // Validate date format
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(startDate) || !/^\d{4}-\d{2}-\d{2}$/.test(endDate)) {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid date format. Expected YYYY-MM-DD",
+        });
+      }
+
+      // Convert to unix timestamps
+      const startTimestamp = Math.floor(new Date(startDate).getTime() / 1000);
+      const endTimestamp = Math.floor(new Date(endDate + " 23:59:59").getTime() / 1000);
+
+      const analytics = await adminAnalyticsService.getAdminAnalytics(startTimestamp, endTimestamp);
+      res.json(analytics);
+    } catch (error: any) {
+      console.error("Error in /api/admin-analytics:", error);
+      res.status(500).json({
+        success: false,
+        message: error.message || "Failed to calculate admin analytics",
       });
     }
   });
