@@ -28,6 +28,24 @@ function getYesterdayRange(): { startDate: string; endDate: string; startTimesta
   };
 }
 
+// Helper: получить диапазон дат для произвольного дня (YYYY-MM-DD)
+// КРИТИЧНО: Используем UTC чтобы избежать timezone mismatch с YClients API
+function getDateRange(dateString: string): { startDate: string; endDate: string; startTimestamp: number; endTimestamp: number } {
+  // Парсим дату в формате YYYY-MM-DD
+  const [year, month, day] = dateString.split('-').map(Number);
+  
+  // Используем Date.UTC для получения корректных timestamp независимо от timezone
+  const startTimestamp = Math.floor(Date.UTC(year, month - 1, day) / 1000);
+  const endTimestamp = startTimestamp + 86400 - 1;
+  
+  return { 
+    startDate: dateString,
+    endDate: dateString, 
+    startTimestamp,
+    endTimestamp 
+  };
+}
+
 export class YClientsService {
   private client: AxiosInstance;
   private partnerToken: string;
@@ -538,6 +556,123 @@ export class YClientsService {
     } catch (error) {
       console.error("[YClients Backfill] Error during backfill:", error);
       throw new Error("Failed to backfill yesterday's bookings");
+    }
+  }
+
+  // Загрузить ВСЕ записи за выбранную дату с использованием пагинации
+  async backfillDate(date: string): Promise<{
+    pagesLoaded: number;
+    totalBookings: number;
+    dateRange: { startDate: string; endDate: string };
+  }> {
+    try {
+      const { startDate, endDate, startTimestamp, endTimestamp } = getDateRange(date);
+      console.log(`[YClients Backfill] Starting backfill for ${startDate} (${new Date(startTimestamp * 1000).toISOString()})`);
+
+      // Ждем получения User Token если еще не готов
+      if (!this.userToken) {
+        console.log("[YClients] Waiting for User Token initialization...");
+        await new Promise(resolve => setTimeout(resolve, 2000));
+      }
+
+      // КРИТИЧНО: Сначала удаляем все существующие записи за этот день
+      // чтобы избежать устаревших данных при "обновлении"
+      console.log(`[YClients Backfill] Deleting existing bookings for ${startDate}...`);
+      const deletedCount = await storage.deleteBookingsForDateRange(startTimestamp, endTimestamp);
+      console.log(`[YClients Backfill] Deleted ${deletedCount} existing bookings`);
+
+      let page = 1;
+      let totalBookings = 0;
+      const pageSize = 300; // Максимум на страницу
+      const allBookings: BookingRecord[] = [];
+
+      // Загружаем страницы пока есть данные
+      while (true) {
+        console.log(`[YClients Backfill] Loading page ${page}...`);
+
+        const params = {
+          start_date: startDate,
+          end_date: endDate,
+          page,
+          count: pageSize,
+        };
+
+        const response = await this.client.get<YClientsApiResponse<BookingRecord[]>>(
+          `/records/${this.companyId}`,
+          { 
+            params,
+            headers: this.getAuthHeaders()
+          }
+        );
+
+        if (!response.data.success || !response.data.data || response.data.data.length === 0) {
+          console.log(`[YClients Backfill] Page ${page} returned no data, stopping`);
+          break;
+        }
+
+        const bookings = response.data.data;
+        console.log(`[YClients Backfill] Page ${page} loaded ${bookings.length} bookings`);
+
+        // Нормализуем данные (конвертируем строковые даты в timestamps)
+        const normalizedBookings = bookings.map(b => this.normalizeBookingRecord(b));
+        allBookings.push(...normalizedBookings);
+
+        // Сохраняем в БД
+        await storage.upsertBookings(normalizedBookings);
+        totalBookings += bookings.length;
+
+        // Если получили меньше чем запрашивали - это последняя страница
+        if (bookings.length < pageSize) {
+          console.log(`[YClients Backfill] Page ${page} returned ${bookings.length} < ${pageSize}, last page reached`);
+          break;
+        }
+
+        page++;
+
+        // Небольшая задержка между запросами для rate limiting
+        await new Promise(resolve => setTimeout(resolve, 500));
+      }
+
+      console.log(`[YClients Backfill] Completed! Loaded ${page} pages, ${totalBookings} total bookings for ${startDate}`);
+
+      return {
+        pagesLoaded: page,
+        totalBookings,
+        dateRange: { startDate, endDate },
+      };
+    } catch (error) {
+      console.error("[YClients Backfill] Error during backfill:", error);
+      throw new Error(`Failed to backfill bookings for ${date}`);
+    }
+  }
+
+  // Проверить наличие записей за дату в БД
+  async checkDateStatus(date: string): Promise<{
+    hasData: boolean;
+    count: number;
+    dateString: string;
+  }> {
+    try {
+      const { startTimestamp, endTimestamp } = getDateRange(date);
+      
+      // Проверяем наличие записей в БД за эту дату
+      const bookings = await storage.getBookings({
+        startDate: startTimestamp,
+        endDate: endTimestamp,
+      });
+
+      return {
+        hasData: bookings.length > 0,
+        count: bookings.length,
+        dateString: date,
+      };
+    } catch (error) {
+      console.error(`[YClients] Error checking date status for ${date}:`, error);
+      return {
+        hasData: false,
+        count: 0,
+        dateString: date,
+      };
     }
   }
 }

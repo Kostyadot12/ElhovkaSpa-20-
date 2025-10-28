@@ -46,6 +46,8 @@ Fullstack JavaScript приложение для интеграции с YClient
 - `GET /api/bookings` - получение записей с фильтрацией (start_date, end_date, staff_id, status, page, count)
 - `GET /api/bookings/recent` - последние записи (параметр: count)
 - `GET /api/bookings/backfill-yesterday` - загрузка ВСЕХ записей за вчера через пагинацию YClients API
+- `POST /api/bookings/backfill-date` - загрузка ВСЕХ записей за выбранную дату (body: {date: "YYYY-MM-DD"})
+- `GET /api/bookings/date-status?date=YYYY-MM-DD` - проверка наличия данных за дату
 - `GET /api/stats` - статистика по записям
 - `GET /api/staff` - список сотрудников
 
@@ -62,8 +64,10 @@ Fullstack JavaScript приложение для интеграции с YClient
 - ✅ Адаптивный дизайн с поддержкой темной/светлой темы
 - ✅ Sidebar навигация
 - ✅ Панель управления с карточками статистики
-- ✅ **Dashboard отображает только вчерашние записи** (фильтр по getYesterdayRange())
-- ✅ **Кнопка "Загрузить все записи" для backfill вчерашних данных**
+- ✅ **Date picker для выбора ЛЮБОЙ даты** (Shadcn Calendar + Popover, русская локаль)
+- ✅ **Умная кнопка загрузки**: показывает "Загрузить записи" если данных нет, "Обновить записи" если есть
+- ✅ **Badge с количеством загруженных записей** (появляется когда данные есть в БД)
+- ✅ **Статус загрузки**: автоматическая проверка наличия данных за выбранную дату
 - ✅ Список записей (табличный и карточный вид)
 - ✅ Фильтрация по дате, сотруднику, статусу
 - ✅ Детальный просмотр записи в модальном окне
@@ -78,12 +82,14 @@ Fullstack JavaScript приложение для интеграции с YClient
   - **Правильный формат дат**: YYYY-MM-DD для API запросов, unix timestamps для БД
   - Конвертация ISO8601 datetime строк в unix timestamps при сохранении
   - Endpoints: /records/{company_id}, /book_staff/{company_id}, /book_services/{company_id}
-- ✅ **Backfill система для загрузки полных данных**:
-  - `backfillYesterday()` метод с пагинацией (page=1,2,3...) до получения всех записей
-  - Endpoint `/api/bookings/backfill-yesterday` для ручного запуска
-  - **Протестировано**: успешно загружено 113 записей за 27.10.2025
+- ✅ **Гибкая система загрузки записей за любую дату**:
+  - `backfillDate(date)` метод с пагинацией для загрузки записей за любой день
+  - `checkDateStatus(date)` метод для проверки наличия данных в БД
+  - **КРИТИЧНО**: При загрузке сначала удаляются все старые записи за эту дату, затем загружаются свежие (избегает устаревших данных)
+  - Endpoints: `POST /api/bookings/backfill-date` и `GET /api/bookings/date-status`
+  - **Протестировано**: 113 записей за 27.10.2025, 127 записей за 26.10.2025
   - TanStack Query cache invalidation через predicate для автоматического обновления UI
-  - Helper функция `getYesterdayRange()` возвращает даты в формате YYYY-MM-DD
+  - Helper функции `getDateRange()` и `formatDateForAPI()` для работы с датами
 - ✅ **PostgreSQL база данных (Neon)** для постоянного хранения записей
 - ✅ **Умное многоуровневое кэширование (Production Ready)**:
   - 📊 **Прошлые дни** (вчера и ранее): только из БД, **0 API запросов**

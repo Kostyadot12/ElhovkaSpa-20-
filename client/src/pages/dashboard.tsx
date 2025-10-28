@@ -5,17 +5,28 @@ import { EmptyState } from "@/components/empty-state";
 import { BookingsTable } from "@/components/bookings-table";
 import { BookingDetailDialog } from "@/components/booking-detail-dialog";
 import { DashboardStats, BookingRecord, YClientsApiResponse } from "@shared/schema";
-import { Calendar, CheckCircle2, Users, TrendingUp, CalendarX, Download } from "lucide-react";
+import { Calendar as CalendarIcon, CheckCircle2, Users, TrendingUp, CalendarX, Download, RefreshCw } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
+import { Calendar } from "@/components/ui/calendar";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Badge } from "@/components/ui/badge";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
+import { format } from "date-fns";
+import { ru } from "date-fns/locale";
 
-// Helper: получить диапазон дат для вчерашнего дня (unix timestamps в секундах)
-function getYesterdayRange(): { startDate: string; endDate: string } {
-  const now = new Date();
-  const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
-  const startDate = Math.floor(yesterday.getTime() / 1000);
+// Helper: форматировать дату для API (YYYY-MM-DD)
+function formatDateForAPI(date: Date): string {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+// Helper: получить диапазон дат для выбранного дня (unix timestamps в секундах)
+function getDateRange(date: Date): { startDate: string; endDate: string } {
+  const startDate = Math.floor(date.getTime() / 1000);
   const endDate = startDate + 86400 - 1; // Конец дня (23:59:59)
   return { 
     startDate: startDate.toString(), 
@@ -23,7 +34,14 @@ function getYesterdayRange(): { startDate: string; endDate: string } {
   };
 }
 
+// Helper: получить вчерашнюю дату
+function getYesterdayDate(): Date {
+  const now = new Date();
+  return new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+}
+
 export default function Dashboard() {
+  const [selectedDate, setSelectedDate] = useState<Date>(getYesterdayDate());
   const [selectedBooking, setSelectedBooking] = useState<BookingRecord | null>(null);
   const { toast } = useToast();
 
@@ -31,13 +49,27 @@ export default function Dashboard() {
     queryKey: ["/api/stats"],
   });
 
-  // Получить записи за вчера
-  const { startDate, endDate } = getYesterdayRange();
-  const { data: yesterdayBookingsResponse, isLoading: bookingsLoading, refetch: refetchBookings } = useQuery<YClientsApiResponse<BookingRecord[]>>({
+  // Получить записи за выбранную дату
+  const { startDate, endDate } = getDateRange(selectedDate);
+  const { data: bookingsResponse, isLoading: bookingsLoading, refetch: refetchBookings } = useQuery<YClientsApiResponse<BookingRecord[]>>({
     queryKey: [`/api/bookings?start_date=${startDate}&end_date=${endDate}&count=1000`],
   });
 
-  const yesterdayBookings = yesterdayBookingsResponse?.data || [];
+  const bookings = bookingsResponse?.data || [];
+
+  // Проверить статус загрузки записей за выбранную дату
+  const dateString = formatDateForAPI(selectedDate);
+  const { data: dateStatus, refetch: refetchStatus } = useQuery<{
+    success: boolean;
+    hasData: boolean;
+    count: number;
+    dateString: string;
+  }>({
+    queryKey: [`/api/bookings/date-status?date=${dateString}`],
+  });
+
+  const hasData = dateStatus?.hasData ?? false;
+  const loadedCount = dateStatus?.count ?? 0;
 
   return (
     <div className="space-y-8">
@@ -55,7 +87,7 @@ export default function Dashboard() {
           <StatCard
             title="Всего записей"
             value={stats.totalBookings}
-            icon={Calendar}
+            icon={CalendarIcon}
             testId="stat-total-bookings"
           />
           <StatCard
@@ -81,27 +113,48 @@ export default function Dashboard() {
 
       <div>
         <div className="flex flex-wrap items-center justify-between gap-4 mb-4">
-          <h2 className="text-xl font-semibold">Записи за вчера</h2>
-          <BackfillButton onSuccess={() => {
-            refetchBookings();
-            toast({
-              title: "Загрузка завершена",
-              description: "Все записи за вчера успешно загружены",
-            });
-          }} />
+          <div className="flex items-center gap-3">
+            <h2 className="text-xl font-semibold">Записи за дату</h2>
+            <DatePicker 
+              date={selectedDate} 
+              onDateChange={setSelectedDate}
+            />
+            {hasData && (
+              <Badge variant="secondary" data-testid="badge-loaded-count">
+                Загружено: {loadedCount}
+              </Badge>
+            )}
+          </div>
+          <LoadBookingsButton 
+            date={dateString}
+            hasData={hasData}
+            onSuccess={() => {
+              refetchBookings();
+              refetchStatus();
+              queryClient.invalidateQueries({ queryKey: ["/api/stats"] });
+              toast({
+                title: "Загрузка завершена",
+                description: `Записи за ${format(selectedDate, "d MMMM yyyy", { locale: ru })} успешно загружены`,
+              });
+            }} 
+          />
         </div>
         {bookingsLoading ? (
           <TableLoadingSkeleton />
-        ) : yesterdayBookings && yesterdayBookings.length > 0 ? (
+        ) : bookings && bookings.length > 0 ? (
           <BookingsTable
-            bookings={yesterdayBookings}
+            bookings={bookings}
             onViewDetails={setSelectedBooking}
           />
         ) : (
           <EmptyState
             icon={CalendarX}
-            title="Записи за вчера не найдены"
-            description="Нажмите кнопку 'Загрузить все записи' чтобы получить данные из YClients API"
+            title={`Записи за ${format(selectedDate, "d MMMM yyyy", { locale: ru })} не найдены`}
+            description={
+              hasData 
+                ? "Записи за эту дату уже загружены, но их нет в системе" 
+                : "Нажмите кнопку 'Загрузить записи' чтобы получить данные из YClients API"
+            }
           />
         )}
       </div>
@@ -115,18 +168,62 @@ export default function Dashboard() {
   );
 }
 
-// Компонент кнопки для загрузки всех записей за вчера
-function BackfillButton({ onSuccess }: { onSuccess: () => void }) {
+// Компонент date picker
+function DatePicker({ date, onDateChange }: { date: Date; onDateChange: (date: Date) => void }) {
+  const [open, setOpen] = useState(false);
+
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <Button
+          variant="outline"
+          className="justify-start text-left font-normal"
+          data-testid="button-date-picker"
+        >
+          <CalendarIcon className="mr-2 h-4 w-4" />
+          {format(date, "d MMMM yyyy", { locale: ru })}
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent className="w-auto p-0" align="start">
+        <Calendar
+          mode="single"
+          selected={date}
+          onSelect={(newDate) => {
+            if (newDate) {
+              onDateChange(newDate);
+              setOpen(false);
+            }
+          }}
+          initialFocus
+          locale={ru}
+        />
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+// Компонент кнопки для загрузки записей за выбранную дату
+function LoadBookingsButton({ 
+  date, 
+  hasData, 
+  onSuccess 
+}: { 
+  date: string; 
+  hasData: boolean; 
+  onSuccess: () => void 
+}) {
   const { toast } = useToast();
 
-  const backfillMutation = useMutation({
+  const loadMutation = useMutation({
     mutationFn: async () => {
-      const response = await apiRequest("GET", "/api/bookings/backfill-yesterday");
+      const response = await apiRequest("POST", "/api/bookings/backfill-date", {
+        date,
+      });
       return response.json();
     },
     onSuccess: (data) => {
-      console.log("Backfill result:", data);
-      // Invalidate all /api/bookings queries by checking all segments in queryKey
+      console.log("Load result:", data);
+      // Invalidate all /api/bookings queries
       queryClient.invalidateQueries({ 
         predicate: (query) => {
           return query.queryKey.some((segment) => 
@@ -134,11 +231,10 @@ function BackfillButton({ onSuccess }: { onSuccess: () => void }) {
           );
         }
       });
-      queryClient.invalidateQueries({ queryKey: ["/api/stats"] });
       onSuccess();
     },
     onError: (error: any) => {
-      console.error("Backfill error:", error);
+      console.error("Load error:", error);
       toast({
         title: "Ошибка загрузки",
         description: error.message || "Не удалось загрузить записи",
@@ -149,12 +245,22 @@ function BackfillButton({ onSuccess }: { onSuccess: () => void }) {
 
   return (
     <Button
-      onClick={() => backfillMutation.mutate()}
-      disabled={backfillMutation.isPending}
-      data-testid="button-backfill-yesterday"
+      onClick={() => loadMutation.mutate()}
+      disabled={loadMutation.isPending}
+      variant={hasData ? "outline" : "default"}
+      data-testid={hasData ? "button-refresh-bookings" : "button-load-bookings"}
     >
-      <Download className="h-4 w-4 mr-2" />
-      {backfillMutation.isPending ? "Загрузка..." : "Загрузить все записи"}
+      {hasData ? (
+        <>
+          <RefreshCw className="h-4 w-4 mr-2" />
+          {loadMutation.isPending ? "Обновление..." : "Обновить записи"}
+        </>
+      ) : (
+        <>
+          <Download className="h-4 w-4 mr-2" />
+          {loadMutation.isPending ? "Загрузка..." : "Загрузить записи"}
+        </>
+      )}
     </Button>
   );
 }

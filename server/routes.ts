@@ -25,6 +25,65 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // Apply general rate limiter to all API routes
   app.use("/api", generalLimiter);
   
+  // Backfill bookings for any date - загрузить ВСЕ записи за выбранную дату
+  app.post("/api/bookings/backfill-date", async (req, res) => {
+    try {
+      const { date } = req.body;
+      
+      if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid date format. Expected YYYY-MM-DD",
+        });
+      }
+
+      console.log(`[API] Starting backfill for ${date}...`);
+      const result = await yclientsService.backfillDate(date);
+      
+      res.json({
+        success: true,
+        pagesLoaded: result.pagesLoaded,
+        totalBookings: result.totalBookings,
+        dateRange: result.dateRange,
+        message: `Successfully loaded ${result.totalBookings} bookings from ${result.pagesLoaded} pages for ${date}`,
+      });
+    } catch (error: any) {
+      console.error("Error in /api/bookings/backfill-date:", error);
+      res.status(500).json({
+        success: false,
+        message: error.message || "Failed to backfill bookings",
+      });
+    }
+  });
+
+  // Check if bookings are loaded for a specific date
+  app.get("/api/bookings/date-status", async (req, res) => {
+    try {
+      const { date } = req.query;
+      
+      if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date as string)) {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid date format. Expected YYYY-MM-DD",
+        });
+      }
+
+      const status = await yclientsService.checkDateStatus(date as string);
+      res.json({
+        success: true,
+        ...status,
+      });
+    } catch (error: any) {
+      console.error("Error in /api/bookings/date-status:", error);
+      res.status(500).json({
+        success: false,
+        hasData: false,
+        count: 0,
+        dateString: req.query.date as string,
+      });
+    }
+  });
+  
   // Backfill yesterday's bookings - загрузить ВСЕ записи за вчера через пагинацию
   app.get("/api/bookings/backfill-yesterday", async (req, res) => {
     try {
