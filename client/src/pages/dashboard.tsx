@@ -40,6 +40,16 @@ function getYesterdayDate(): Date {
   return new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
 }
 
+// Helper: получить полную стоимость услуг (для subscription берем first_cost)
+function getServicesCost(booking: BookingRecord): number {
+  if (!booking.services || booking.services.length === 0) return 0;
+  
+  return booking.services.reduce((total, service) => {
+    const cost = service.first_cost ?? service.cost ?? 0;
+    return total + cost;
+  }, 0);
+}
+
 export default function Dashboard() {
   const [selectedDate, setSelectedDate] = useState<Date>(getYesterdayDate());
   const [selectedBooking, setSelectedBooking] = useState<BookingRecord | null>(null);
@@ -64,13 +74,24 @@ export default function Dashboard() {
     cashBookings: bookings.filter(b => b.payment_type === 'cash').length,
     mixedBookings: bookings.filter(b => b.payment_type === 'mixed').length,
     unpaidBookings: bookings.filter(b => b.payment_type === 'unpaid').length,
+    // Выручка реальными деньгами (наличные/карта)
     totalCashRevenue: bookings
       .filter(b => b.payment_type === 'cash' || b.payment_type === 'mixed')
-      .reduce((sum, b) => sum + (b.payment_amount || 0), 0) / 100, // считаем только cash и mixed, конвертируем копейки в рубли
+      .reduce((sum, b) => sum + (b.payment_amount || 0), 0) / 100,
+    // Выручка по абонементам (полная стоимость услуг)
+    totalSubscriptionRevenue: bookings
+      .filter(b => b.payment_type === 'subscription')
+      .reduce((sum, b) => sum + getServicesCost(b), 0) / 100,
+    // Общая выручка (деньги + абонементы)
+    totalRevenue: 0, // будет вычислено ниже
+    // Долг
     totalUnpaidAmount: bookings
       .filter(b => b.payment_type === 'unpaid')
-      .reduce((sum, b) => sum + (b.payment_amount || 0), 0) / 100, // используем payment_amount и конвертируем копейки в рубли
+      .reduce((sum, b) => sum + (b.payment_amount || 0), 0) / 100,
   };
+  
+  // Вычислить общую выручку
+  dateStats.totalRevenue = dateStats.totalCashRevenue + dateStats.totalSubscriptionRevenue;
 
   // Проверить статус загрузки записей за выбранную дату
   const dateString = formatDateForAPI(selectedDate);
@@ -156,11 +177,29 @@ export default function Dashboard() {
                 icon={AlertCircle}
                 testId="stat-unpaid-bookings"
               />
+            </div>
+          </div>
+
+          <div>
+            <h2 className="text-lg font-semibold mb-3">Выручка</h2>
+            <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
               <StatCard
-                title="Выручка (руб)"
+                title="Наличные/карта (руб)"
                 value={Math.round(dateStats.totalCashRevenue).toLocaleString('ru-RU')}
-                icon={DollarSign}
+                icon={CreditCard}
                 testId="stat-cash-revenue"
+              />
+              <StatCard
+                title="По абонементам (руб)"
+                value={Math.round(dateStats.totalSubscriptionRevenue).toLocaleString('ru-RU')}
+                icon={Ticket}
+                testId="stat-subscription-revenue"
+              />
+              <StatCard
+                title="Общая выручка (руб)"
+                value={Math.round(dateStats.totalRevenue).toLocaleString('ru-RU')}
+                icon={DollarSign}
+                testId="stat-total-revenue"
               />
               <StatCard
                 title="Долг (руб)"
