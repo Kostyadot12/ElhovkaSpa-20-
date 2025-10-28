@@ -27,6 +27,10 @@ The application follows a modular, component-based architecture with a clear sep
 - **Frontend**: React, TypeScript, Tailwind CSS, Shadcn UI for components, Wouter for routing, TanStack Query for state management and caching, and date-fns for date handling.
 - **Backend**: Express.js with Node.js, PostgreSQL (Neon) as the database, Drizzle ORM for database interactions.
 - **YClients API Integration**: Automatic User Token acquisition, proper `Bearer {partner_token}, User {user_token}` authorization, correct date formatting (YYYY-MM-DD for API, Unix timestamps for DB), conversion of ISO8601 to Unix timestamps.
+  - **CRITICAL Unit Conversion Rules**:
+    - `payment_amount`: Already in RUBLES (no conversion needed)
+    - `first_cost` and `cost`: In KOPECKS (must divide by 100 to get rubles)
+    - This distinction is essential for accurate revenue calculations
 - **Data Loading**: Flexible system for loading bookings for any date with pagination, `UPSERT` logic for updating existing and adding new records, Moscow Time (UTC+3) offset handling, and batch upserts for performance.
 - **Caching**: Multi-level caching strategy:
     - **Past days**: Data served exclusively from the database with infinite TTL (0 API requests).
