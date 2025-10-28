@@ -38,6 +38,16 @@ export interface IStorage {
   getBookingsForDate(date: number): Promise<Booking[]>;
 }
 
+// Helper function to convert datetime to unix timestamp
+function convertToTimestamp(value: any): number {
+  if (typeof value === 'number') return value;
+  if (typeof value === 'string') {
+    const timestamp = Math.floor(new Date(value).getTime() / 1000);
+    return timestamp;
+  }
+  return 0;
+}
+
 export class DbStorage implements IStorage {
   // User methods
   async getUser(id: string): Promise<User | undefined> {
@@ -97,8 +107,8 @@ export class DbStorage implements IStorage {
       staffId: bookingRecord.staff_id,
       clientId: bookingRecord.client?.id || bookingRecord.clients?.[0]?.id || null,
       visitId: bookingRecord.visit_id || null,
-      datetime: bookingRecord.datetime,
-      date: bookingRecord.date,
+      datetime: convertToTimestamp(bookingRecord.datetime),
+      date: convertToTimestamp(bookingRecord.date),
       createDate: bookingRecord.create_date,
       comment: bookingRecord.comment || null,
       online: bookingRecord.online,
@@ -135,8 +145,8 @@ export class DbStorage implements IStorage {
       staffId: bookingRecord.staff_id,
       clientId: bookingRecord.client?.id || bookingRecord.clients?.[0]?.id || null,
       visitId: bookingRecord.visit_id || null,
-      datetime: bookingRecord.datetime,
-      date: bookingRecord.date,
+      datetime: convertToTimestamp(bookingRecord.datetime),
+      date: convertToTimestamp(bookingRecord.date),
       createDate: bookingRecord.create_date,
       comment: bookingRecord.comment || null,
       online: bookingRecord.online,

@@ -8,29 +8,90 @@ const TODAY_CACHE_MINUTES = 10; // Сегодняшние записи кэши�
 export class YClientsService {
   private client: AxiosInstance;
   private partnerToken: string;
-  private userToken: string;
+  private userToken: string = "";
   private companyId: string;
+  private login: string;
+  private password: string;
 
   constructor() {
     this.partnerToken = process.env.YCLIENTS_PARTNER_TOKEN || "";
-    this.userToken = process.env.YCLIENTS_USER_TOKEN || "";
     this.companyId = process.env.YCLIENTS_COMPANY_ID || "";
+    this.login = process.env.YCLIENTS_LOGIN || "";
+    this.password = process.env.YCLIENTS_PASSWORD || "";
 
-    if (!this.partnerToken || !this.userToken || !this.companyId) {
+    if (!this.partnerToken || !this.companyId || !this.login || !this.password) {
       console.error("YClients credentials not configured");
-      console.error(`Partner Token: ${this.partnerToken ? 'set' : 'missing'}, User Token: ${this.userToken ? 'set' : 'missing'}, Company ID: ${this.companyId ? 'set' : 'missing'}`);
+      console.error(`Partner Token: ${this.partnerToken ? 'set' : 'missing'}, Company ID: ${this.companyId ? 'set' : 'missing'}, Login: ${this.login ? 'set' : 'missing'}, Password: ${this.password ? 'set' : 'missing'}`);
     }
 
     this.client = axios.create({
       baseURL: YCLIENTS_API_BASE,
       headers: {
         "Accept": "application/vnd.yclients.v2+json",
-        "Authorization": `Bearer ${this.partnerToken}`,
-        "User-Token": this.userToken,
         "Content-Type": "application/json",
       },
       timeout: 30000,
     });
+
+    // Получаем User Token при инициализации
+    this.initUserToken();
+  }
+
+  // Получить User Token через API
+  private async initUserToken(): Promise<void> {
+    try {
+      const response = await axios.post(
+        `${YCLIENTS_API_BASE}/auth`,
+        {
+          login: this.login,
+          password: this.password,
+        },
+        {
+          headers: {
+            "Authorization": `Bearer ${this.partnerToken}`,
+            "Accept": "application/vnd.yclients.v2+json",
+            "Content-Type": "application/json",
+          },
+          timeout: 30000,
+        }
+      );
+
+      if (response.data.success && response.data.data.user_token) {
+        this.userToken = response.data.data.user_token;
+        console.log(`[YClients] User Token obtained successfully for user: ${response.data.data.name}`);
+      } else {
+        console.error("[YClients] Failed to obtain User Token:", response.data);
+      }
+    } catch (error) {
+      console.error("[YClients] Error obtaining User Token:", error);
+    }
+  }
+
+  // Получить заголовки авторизации
+  private getAuthHeaders(): Record<string, string> {
+    return {
+      "Accept": "application/vnd.yclients.v2+json",
+      "Authorization": `Bearer ${this.partnerToken}, User ${this.userToken}`,
+      "Content-Type": "application/json",
+    };
+  }
+
+  // Нормализовать BookingRecord: конвертировать строковые даты в unix timestamps
+  private normalizeBookingRecord(booking: any): BookingRecord {
+    const convertToTimestamp = (value: any): number => {
+      if (typeof value === 'number') return value;
+      if (typeof value === 'string') {
+        const timestamp = Math.floor(new Date(value).getTime() / 1000);
+        return timestamp;
+      }
+      return 0;
+    };
+
+    return {
+      ...booking,
+      datetime: convertToTimestamp(booking.datetime),
+      date: convertToTimestamp(booking.date),
+    };
   }
 
   // Определить нужно ли обновлять записи из API
@@ -174,22 +235,42 @@ export class YClientsService {
         params.client_id = filters.clientId;
       }
 
+      // Ждем получения User Token если еще не готов
+      if (!this.userToken) {
+        console.log("[YClients] Waiting for User Token initialization...");
+        await new Promise(resolve => setTimeout(resolve, 2000));
+      }
+
       const response = await this.client.get<YClientsApiResponse<BookingRecord[]>>(
         `/records/${this.companyId}`,
-        { params }
+        { 
+          params,
+          headers: this.getAuthHeaders()
+        }
       );
 
       if (response.data.success && response.data.data.length > 0) {
+        // Нормализуем данные (конвертируем строковые даты в timestamps)
+        const normalizedBookings = response.data.data.map(b => this.normalizeBookingRecord(b));
+        
         // Сохраняем все записи в БД
-        console.log(`[YClients] Saving ${response.data.data.length} bookings to DB`);
-        await storage.upsertBookings(response.data.data);
+        console.log(`[YClients] Saving ${normalizedBookings.length} bookings to DB`);
+        await storage.upsertBookings(normalizedBookings);
       }
 
+      // Нормализуем данные для возврата
+      const normalizedData = response.data.success 
+        ? response.data.data.map(b => this.normalizeBookingRecord(b))
+        : [];
+
       // Filter by status if needed (client-side filtering)
-      let result = response.data;
+      let result = {
+        ...response.data,
+        data: normalizedData,
+      };
       
       if (filters.status && filters.status !== 'all' && response.data.success) {
-        const filteredData = response.data.data.filter(booking => {
+        const filteredData = normalizedData.filter(booking => {
           const status = getBookingStatus(booking);
           return status === filters.status;
         });
@@ -258,8 +339,15 @@ export class YClientsService {
 
   async getStaff(): Promise<YClientsApiResponse<Staff[]>> {
     try {
+      // Ждем получения User Token если еще не готов
+      if (!this.userToken) {
+        console.log("[YClients] Waiting for User Token initialization...");
+        await new Promise(resolve => setTimeout(resolve, 2000));
+      }
+
       const response = await this.client.get<YClientsApiResponse<Staff[]>>(
-        `/book_staff/${this.companyId}`
+        `/book_staff/${this.companyId}`,
+        { headers: this.getAuthHeaders() }
       );
       return response.data;
     } catch (error) {
@@ -270,8 +358,15 @@ export class YClientsService {
 
   async getServices(): Promise<YClientsApiResponse<Service[]>> {
     try {
+      // Ждем получения User Token если еще не готов
+      if (!this.userToken) {
+        console.log("[YClients] Waiting for User Token initialization...");
+        await new Promise(resolve => setTimeout(resolve, 2000));
+      }
+
       const response = await this.client.get<YClientsApiResponse<Service[]>>(
-        `/book_services/${this.companyId}`
+        `/book_services/${this.companyId}`,
+        { headers: this.getAuthHeaders() }
       );
       return response.data;
     } catch (error) {

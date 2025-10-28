@@ -29,7 +29,8 @@ export default function Bookings() {
     params.append("page", (filters.page || 1).toString());
     params.append("count", (filters.count || 50).toString());
     
-    return ["/api/bookings", params.toString()];
+    const queryString = params.toString();
+    return queryString ? [`/api/bookings?${queryString}`] : ["/api/bookings"];
   };
 
   const { data: bookingsResponse, isLoading: bookingsLoading } = useQuery<YClientsApiResponse<BookingRecord[]>>({
