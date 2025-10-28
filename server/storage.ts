@@ -195,6 +195,7 @@ export class DbStorage implements IStorage {
             confirmed: sql`excluded.confirmed`,
             seanceLength: sql`excluded.seance_length`,
             length: sql`excluded.length`,
+            paidFull: sql`excluded.paid_full`,
             paymentType: sql`excluded.payment_type`,
             paymentAmount: sql`excluded.payment_amount`,
             deleted: sql`excluded.deleted`,
