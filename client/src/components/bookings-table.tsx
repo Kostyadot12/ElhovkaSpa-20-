@@ -13,6 +13,7 @@ import { BookingRecord, getBookingStatus } from "@shared/schema";
 import { Eye } from "lucide-react";
 import { format } from "date-fns";
 import { ru } from "date-fns/locale";
+import { cn } from "@/lib/utils";
 
 interface BookingsTableProps {
   bookings: BookingRecord[];
@@ -52,9 +53,21 @@ export function BookingsTable({ bookings, onViewDetails }: BookingsTableProps) {
               const bookingDate = new Date(booking.datetime * 1000);
               const staffInitials = booking.staff?.name.split(" ").map(n => n[0]).join("").toUpperCase().slice(0, 2) || "??";
               const totalCost = booking.services?.reduce((sum, s) => sum + (s.cost || 0), 0) || 0;
+              
+              // Payment type color coding
+              const paymentType = booking.payment_type || 'cash';
+              const paymentBgClass = {
+                cash: "bg-green-50 dark:bg-green-950/20",
+                subscription: "bg-amber-50 dark:bg-amber-950/20",
+                mixed: "bg-orange-50 dark:bg-orange-950/20",
+              }[paymentType];
 
               return (
-                <TableRow key={booking.id} className="hover-elevate" data-testid={`row-booking-${booking.id}`}>
+                <TableRow 
+                  key={booking.id} 
+                  className={cn("hover-elevate", paymentBgClass)} 
+                  data-testid={`row-booking-${booking.id}`}
+                >
                   <TableCell className="font-mono text-sm" data-testid={`text-id-${booking.id}`}>
                     {booking.id}
                   </TableCell>
