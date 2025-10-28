@@ -567,26 +567,21 @@ export class YClientsService {
   }
 
   // Загрузить ВСЕ записи за выбранную дату с использованием пагинации
+  // ВАЖНО: Использует UPSERT - обновляет существующие записи и добавляет новые
   async backfillDate(date: string): Promise<{
     pagesLoaded: number;
     totalBookings: number;
     dateRange: { startDate: string; endDate: string };
   }> {
     try {
-      const { startDate, endDate, startTimestamp, endTimestamp } = getDateRange(date);
-      console.log(`[YClients Backfill] Starting backfill for ${startDate} (${new Date(startTimestamp * 1000).toISOString()})`);
+      const { startDate, endDate } = getDateRange(date);
+      console.log(`[YClients Backfill] Starting backfill for ${startDate}`);
 
       // Ждем получения User Token если еще не готов
       if (!this.userToken) {
         console.log("[YClients] Waiting for User Token initialization...");
         await new Promise(resolve => setTimeout(resolve, 2000));
       }
-
-      // КРИТИЧНО: Сначала удаляем все существующие записи за этот день
-      // чтобы избежать устаревших данных при "обновлении"
-      console.log(`[YClients Backfill] Deleting existing bookings for ${startDate}...`);
-      const deletedCount = await storage.deleteBookingsForDateRange(startTimestamp, endTimestamp);
-      console.log(`[YClients Backfill] Deleted ${deletedCount} existing bookings`);
 
       let page = 1;
       let totalBookings = 0;

@@ -36,7 +36,6 @@ export interface IStorage {
   upsertBookings(bookings: BookingRecord[]): Promise<Booking[]>;
   getBookingsUpdatedBefore(timestamp: Date): Promise<Booking[]>;
   getBookingsForDate(date: number): Promise<Booking[]>;
-  deleteBookingsForDateRange(startDate: number, endDate: number): Promise<number>;
 }
 
 // Helper function to convert datetime to unix timestamp
@@ -208,17 +207,6 @@ export class DbStorage implements IStorage {
     return await db.select().from(bookings)
       .where(eq(bookings.date, date))
       .orderBy(bookings.datetime);
-  }
-
-  async deleteBookingsForDateRange(startDate: number, endDate: number): Promise<number> {
-    const result = await db.delete(bookings)
-      .where(and(
-        gte(bookings.datetime, startDate),
-        lte(bookings.datetime, endDate)
-      ));
-    
-    console.log(`[Storage] Deleted bookings for date range ${startDate} - ${endDate}`);
-    return result.rowCount || 0;
   }
 }
 
