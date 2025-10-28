@@ -42,9 +42,10 @@ Fullstack JavaScript приложение для интеграции с YClient
 ### Shared (`shared/`)
 - `schema.ts` - общие TypeScript типы и схемы данных
 
-## API Endpoints (Планируемые)
-- `GET /api/bookings` - получение записей с фильтрацией
-- `GET /api/bookings/recent` - последние записи
+## API Endpoints
+- `GET /api/bookings` - получение записей с фильтрацией (start_date, end_date, staff_id, status, page, count)
+- `GET /api/bookings/recent` - последние записи (параметр: count)
+- `GET /api/bookings/backfill-yesterday` - загрузка ВСЕХ записей за вчера через пагинацию YClients API
 - `GET /api/stats` - статистика по записям
 - `GET /api/staff` - список сотрудников
 
@@ -61,6 +62,8 @@ Fullstack JavaScript приложение для интеграции с YClient
 - ✅ Адаптивный дизайн с поддержкой темной/светлой темы
 - ✅ Sidebar навигация
 - ✅ Панель управления с карточками статистики
+- ✅ **Dashboard отображает только вчерашние записи** (фильтр по getYesterdayRange())
+- ✅ **Кнопка "Загрузить все записи" для backfill вчерашних данных**
 - ✅ Список записей (табличный и карточный вид)
 - ✅ Фильтрация по дате, сотруднику, статусу
 - ✅ Детальный просмотр записи в модальном окне
@@ -74,6 +77,11 @@ Fullstack JavaScript приложение для интеграции с YClient
   - Правильный формат авторизации: `Bearer {partner_token}, User {user_token}`
   - Конвертация ISO8601 datetime строк в unix timestamps
   - Endpoints: /records/{company_id}, /book_staff/{company_id}, /book_services/{company_id}
+- ✅ **Backfill система для загрузки полных данных**:
+  - `backfillYesterday()` метод с пагинацией (page=1,2,3...) до получения всех записей
+  - Endpoint `/api/bookings/backfill-yesterday` для ручного запуска
+  - TanStack Query cache invalidation через predicate для автоматического обновления UI
+  - Helper функция `getYesterdayRange()` для вычисления unix timestamps вчерашнего дня
 - ✅ **PostgreSQL база данных (Neon)** для постоянного хранения записей
 - ✅ **Умное многоуровневое кэширование (Production Ready)**:
   - 📊 **Прошлые дни** (вчера и ранее): только из БД, **0 API запросов**

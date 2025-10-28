@@ -5,6 +5,15 @@ import { storage } from "./storage";
 const YCLIENTS_API_BASE = "https://api.yclients.com/api/v1";
 const TODAY_CACHE_MINUTES = 10; // Сегодняшние записи кэшируются на 10 минут
 
+// Helper: получить unix timestamp для начала и конца вчерашнего дня
+function getYesterdayRange(): { startDate: number; endDate: number } {
+  const now = new Date();
+  const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+  const startDate = Math.floor(yesterday.getTime() / 1000);
+  const endDate = startDate + 86400 - 1; // Конец дня (23:59:59)
+  return { startDate, endDate };
+}
+
 export class YClientsService {
   private client: AxiosInstance;
   private partnerToken: string;
@@ -431,6 +440,87 @@ export class YClientsService {
         todayBookings: 0,
         thisWeekBookings: 0,
       };
+    }
+  }
+
+  // Загрузить ВСЕ записи за вчера с использованием пагинации
+  async backfillYesterday(): Promise<{
+    pagesLoaded: number;
+    totalBookings: number;
+    dateRange: { startDate: number; endDate: number };
+  }> {
+    try {
+      const { startDate, endDate } = getYesterdayRange();
+      console.log(`[YClients Backfill] Starting backfill for yesterday: ${new Date(startDate * 1000).toISOString()} - ${new Date(endDate * 1000).toISOString()}`);
+
+      // Ждем получения User Token если еще не готов
+      if (!this.userToken) {
+        console.log("[YClients] Waiting for User Token initialization...");
+        await new Promise(resolve => setTimeout(resolve, 2000));
+      }
+
+      let page = 1;
+      let totalBookings = 0;
+      const pageSize = 300; // Максимум на страницу
+      const allBookings: BookingRecord[] = [];
+
+      // Загружаем страницы пока есть данные
+      while (true) {
+        console.log(`[YClients Backfill] Loading page ${page}...`);
+
+        const params = {
+          start_date: startDate,
+          end_date: endDate,
+          page,
+          count: pageSize,
+        };
+
+        const response = await this.client.get<YClientsApiResponse<BookingRecord[]>>(
+          `/records/${this.companyId}`,
+          { 
+            params,
+            headers: this.getAuthHeaders()
+          }
+        );
+
+        if (!response.data.success || !response.data.data || response.data.data.length === 0) {
+          console.log(`[YClients Backfill] Page ${page} returned no data, stopping`);
+          break;
+        }
+
+        const bookings = response.data.data;
+        console.log(`[YClients Backfill] Page ${page} loaded ${bookings.length} bookings`);
+
+        // Нормализуем данные (конвертируем строковые даты в timestamps)
+        const normalizedBookings = bookings.map(b => this.normalizeBookingRecord(b));
+        allBookings.push(...normalizedBookings);
+
+        // Сохраняем в БД
+        await storage.upsertBookings(normalizedBookings);
+        totalBookings += bookings.length;
+
+        // Если получили меньше чем запрашивали - это последняя страница
+        if (bookings.length < pageSize) {
+          console.log(`[YClients Backfill] Page ${page} returned ${bookings.length} < ${pageSize}, last page reached`);
+          break;
+        }
+
+        page++;
+
+        // Небольшая задержка между запросами для rate limiting
+        await new Promise(resolve => setTimeout(resolve, 500));
+      }
+
+      console.log(`[YClients Backfill] Completed! Loaded ${page} pages, ${totalBookings} total bookings`);
+
+      return {
+        pagesLoaded: page,
+        totalBookings,
+        dateRange: { startDate, endDate },
+      };
+    } catch (error) {
+      console.error("[YClients Backfill] Error during backfill:", error);
+      throw new Error("Failed to backfill yesterday's bookings");
     }
   }
 }

@@ -24,6 +24,40 @@ const costlyLimiter = rateLimit({
 export async function registerRoutes(app: Express): Promise<Server> {
   // Apply general rate limiter to all API routes
   app.use("/api", generalLimiter);
+  
+  // Backfill yesterday's bookings - загрузить ВСЕ записи за вчера через пагинацию
+  app.get("/api/bookings/backfill-yesterday", async (req, res) => {
+    try {
+      console.log("[API] Starting backfill for yesterday's bookings...");
+      const result = await yclientsService.backfillYesterday();
+      res.json({
+        success: true,
+        pagesLoaded: result.pagesLoaded,
+        totalBookings: result.totalBookings,
+        dateRange: result.dateRange,
+        message: `Successfully loaded ${result.totalBookings} bookings from ${result.pagesLoaded} pages`,
+      });
+    } catch (error: any) {
+      console.error("Error in /api/bookings/backfill-yesterday:", error);
+      res.status(500).json({
+        success: false,
+        message: error.message || "Failed to backfill yesterday's bookings",
+      });
+    }
+  });
+
+  // Get recent bookings
+  app.get("/api/bookings/recent", async (req, res) => {
+    try {
+      const count = req.query.count ? parseInt(req.query.count as string) : 10;
+      const bookings = await yclientsService.getRecentBookings(count);
+      res.json(bookings);
+    } catch (error: any) {
+      console.error("Error in /api/bookings/recent:", error);
+      res.status(502).json([]);
+    }
+  });
+
   // Get bookings with filters (apply stricter rate limit for complex queries)
   app.get("/api/bookings", costlyLimiter, async (req, res) => {
     try {
@@ -48,18 +82,6 @@ export async function registerRoutes(app: Express): Promise<Server> {
         data: [],
         meta: { message: error.message || "Unable to fetch bookings from YClients API" },
       });
-    }
-  });
-
-  // Get recent bookings
-  app.get("/api/bookings/recent", async (req, res) => {
-    try {
-      const count = req.query.count ? parseInt(req.query.count as string) : 10;
-      const bookings = await yclientsService.getRecentBookings(count);
-      res.json(bookings);
-    } catch (error: any) {
-      console.error("Error in /api/bookings/recent:", error);
-      res.status(502).json([]);
     }
   });
 
