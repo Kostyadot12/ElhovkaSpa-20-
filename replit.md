@@ -75,13 +75,15 @@ Fullstack JavaScript приложение для интеграции с YClient
 - ✅ **YClients API интеграция (полностью работающая)**:
   - Автоматическое получение User Token через /auth endpoint при старте
   - Правильный формат авторизации: `Bearer {partner_token}, User {user_token}`
-  - Конвертация ISO8601 datetime строк в unix timestamps
+  - **Правильный формат дат**: YYYY-MM-DD для API запросов, unix timestamps для БД
+  - Конвертация ISO8601 datetime строк в unix timestamps при сохранении
   - Endpoints: /records/{company_id}, /book_staff/{company_id}, /book_services/{company_id}
 - ✅ **Backfill система для загрузки полных данных**:
   - `backfillYesterday()` метод с пагинацией (page=1,2,3...) до получения всех записей
   - Endpoint `/api/bookings/backfill-yesterday` для ручного запуска
+  - **Протестировано**: успешно загружено 113 записей за 27.10.2025
   - TanStack Query cache invalidation через predicate для автоматического обновления UI
-  - Helper функция `getYesterdayRange()` для вычисления unix timestamps вчерашнего дня
+  - Helper функция `getYesterdayRange()` возвращает даты в формате YYYY-MM-DD
 - ✅ **PostgreSQL база данных (Neon)** для постоянного хранения записей
 - ✅ **Умное многоуровневое кэширование (Production Ready)**:
   - 📊 **Прошлые дни** (вчера и ранее): только из БД, **0 API запросов**

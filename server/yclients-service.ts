@@ -5,13 +5,27 @@ import { storage } from "./storage";
 const YCLIENTS_API_BASE = "https://api.yclients.com/api/v1";
 const TODAY_CACHE_MINUTES = 10; // Сегодняшние записи кэшируются на 10 минут
 
-// Helper: получить unix timestamp для начала и конца вчерашнего дня
-function getYesterdayRange(): { startDate: number; endDate: number } {
+// Helper: получить диапазон дат для вчерашнего дня в формате YYYY-MM-DD (для YClients API)
+function getYesterdayRange(): { startDate: string; endDate: string; startTimestamp: number; endTimestamp: number } {
   const now = new Date();
   const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
-  const startDate = Math.floor(yesterday.getTime() / 1000);
-  const endDate = startDate + 86400 - 1; // Конец дня (23:59:59)
-  return { startDate, endDate };
+  
+  // Формат YYYY-MM-DD для YClients API
+  const year = yesterday.getFullYear();
+  const month = String(yesterday.getMonth() + 1).padStart(2, '0');
+  const day = String(yesterday.getDate()).padStart(2, '0');
+  const dateString = `${year}-${month}-${day}`;
+  
+  // Unix timestamps для фильтрации в БД
+  const startTimestamp = Math.floor(yesterday.getTime() / 1000);
+  const endTimestamp = startTimestamp + 86400 - 1;
+  
+  return { 
+    startDate: dateString,
+    endDate: dateString, 
+    startTimestamp,
+    endTimestamp 
+  };
 }
 
 export class YClientsService {
@@ -224,16 +238,19 @@ export class YClientsService {
         page: filters.page || 1,
       };
 
+      // Конвертируем unix timestamps в формат YYYY-MM-DD для YClients API
       if (startDate) {
-        params.start_date = startDate;
+        const date = new Date(startDate * 1000);
+        params.start_date = date.toISOString().split('T')[0];
       } else {
         // Если не указана дата - загружаем последние 30 дней
-        const thirtyDaysAgo = Math.floor((Date.now() - 30 * 24 * 60 * 60 * 1000) / 1000);
-        params.start_date = thirtyDaysAgo;
+        const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
+        params.start_date = thirtyDaysAgo.toISOString().split('T')[0];
       }
 
       if (endDate) {
-        params.end_date = endDate;
+        const date = new Date(endDate * 1000);
+        params.end_date = date.toISOString().split('T')[0];
       }
 
       if (filters.staffId) {
@@ -447,11 +464,11 @@ export class YClientsService {
   async backfillYesterday(): Promise<{
     pagesLoaded: number;
     totalBookings: number;
-    dateRange: { startDate: number; endDate: number };
+    dateRange: { startDate: string; endDate: string };
   }> {
     try {
-      const { startDate, endDate } = getYesterdayRange();
-      console.log(`[YClients Backfill] Starting backfill for yesterday: ${new Date(startDate * 1000).toISOString()} - ${new Date(endDate * 1000).toISOString()}`);
+      const { startDate, endDate, startTimestamp, endTimestamp } = getYesterdayRange();
+      console.log(`[YClients Backfill] Starting backfill for yesterday: ${startDate} (${new Date(startTimestamp * 1000).toISOString()})`);
 
       // Ждем получения User Token если еще не готов
       if (!this.userToken) {
