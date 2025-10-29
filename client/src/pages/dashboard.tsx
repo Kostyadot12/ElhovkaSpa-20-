@@ -259,30 +259,35 @@ export default function Dashboard() {
                 title="Всего записей"
                 value={dateStats.totalBookings}
                 icon={CalendarIcon}
+                colorScheme="default"
                 testId="stat-total-bookings"
               />
               <StatCard
                 title="Ожидание"
                 value={dateStats.waitingBookings}
                 icon={CalendarIcon}
+                colorScheme="warning"
                 testId="stat-waiting-bookings"
               />
               <StatCard
                 title="Пришел"
                 value={dateStats.attendedBookings}
                 icon={Users}
+                colorScheme="success"
                 testId="stat-attended-bookings"
               />
               <StatCard
                 title="Не пришел"
                 value={dateStats.noShowBookings}
                 icon={UserX}
+                colorScheme="danger"
                 testId="stat-no-show-bookings"
               />
               <StatCard
                 title="Подтвердил"
                 value={dateStats.confirmedBookings}
                 icon={CheckCircle2}
+                colorScheme="info"
                 testId="stat-confirmed-bookings"
               />
             </div>
