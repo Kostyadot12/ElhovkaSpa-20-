@@ -21,25 +21,25 @@ const statusConfig: Record<
     label: "Ожидание",
     icon: Clock,
     variant: "secondary",
-    className: "bg-yellow-500/10 text-yellow-700 dark:text-yellow-400 border-yellow-500/20",
+    className: "bg-yellow-100 text-yellow-800 dark:bg-yellow-900/40 dark:text-yellow-300 border-yellow-300 dark:border-yellow-800",
   },
   attended: {
     label: "Пришел",
     icon: CheckCircle2,
     variant: "default",
-    className: "bg-green-500/10 text-green-700 dark:text-green-400 border-green-500/20",
+    className: "bg-green-100 text-green-800 dark:bg-green-900/40 dark:text-green-300 border-green-300 dark:border-green-800",
   },
   "no-show": {
     label: "Не пришел",
     icon: AlertCircle,
     variant: "outline",
-    className: "bg-orange-500/10 text-orange-700 dark:text-orange-400 border-orange-500/20",
+    className: "bg-orange-100 text-orange-800 dark:bg-orange-900/40 dark:text-orange-300 border-orange-300 dark:border-orange-800",
   },
   confirmed: {
     label: "Подтвердил",
     icon: CheckCircle2,
     variant: "default",
-    className: "bg-blue-500/10 text-blue-700 dark:text-blue-400 border-blue-500/20",
+    className: "bg-blue-100 text-blue-800 dark:bg-blue-900/40 dark:text-blue-300 border-blue-300 dark:border-blue-800",
   },
 };
 
