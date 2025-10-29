@@ -248,6 +248,43 @@ export default function Dashboard() {
         </p>
       </div>
 
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div className="flex items-center gap-3">
+          <DateRangeSelector
+            value={dateRange}
+            onChange={handleDateRangeChange}
+            selectedPreset={selectedPreset}
+          />
+          <Badge variant="secondary" data-testid="badge-loaded-count">
+            Записей: {bookings.length}
+          </Badge>
+        </div>
+        <Button
+          onClick={() => loadFromApiMutation.mutate()}
+          disabled={loadFromApiMutation.isPending}
+          data-testid="button-load-from-api"
+        >
+          {loadFromApiMutation.isPending ? (
+            loadProgress ? (
+              <>
+                <RefreshCw className="mr-2 h-4 w-4 animate-spin" />
+                Загружено {loadProgress.loaded} из {loadProgress.total} ({loadProgress.percentage}%)
+              </>
+            ) : (
+              <>
+                <RefreshCw className="mr-2 h-4 w-4 animate-spin" />
+                Загрузка с API...
+              </>
+            )
+          ) : (
+            <>
+              <Download className="mr-2 h-4 w-4" />
+              Загрузить с API
+            </>
+          )}
+        </Button>
+      </div>
+
       {bookingsLoading ? (
         <StatsLoadingSkeleton />
       ) : (
@@ -379,43 +416,7 @@ export default function Dashboard() {
       )}
 
       <div>
-        <div className="flex flex-wrap items-center justify-between gap-4 mb-4">
-          <div className="flex items-center gap-3">
-            <h2 className="text-xl font-semibold">Записи за период</h2>
-            <DateRangeSelector
-              value={dateRange}
-              onChange={handleDateRangeChange}
-              selectedPreset={selectedPreset}
-            />
-            <Badge variant="secondary" data-testid="badge-loaded-count">
-              Записей: {bookings.length}
-            </Badge>
-          </div>
-          <Button
-            onClick={() => loadFromApiMutation.mutate()}
-            disabled={loadFromApiMutation.isPending}
-            data-testid="button-load-from-api"
-          >
-            {loadFromApiMutation.isPending ? (
-              loadProgress ? (
-                <>
-                  <RefreshCw className="mr-2 h-4 w-4 animate-spin" />
-                  Загружено {loadProgress.loaded} из {loadProgress.total} ({loadProgress.percentage}%)
-                </>
-              ) : (
-                <>
-                  <RefreshCw className="mr-2 h-4 w-4 animate-spin" />
-                  Загрузка с API...
-                </>
-              )
-            ) : (
-              <>
-                <Download className="mr-2 h-4 w-4" />
-                Загрузить с API
-              </>
-            )}
-          </Button>
-        </div>
+        <h2 className="text-lg font-semibold mb-4">Записи</h2>
         {bookingsLoading ? (
           <TableLoadingSkeleton />
         ) : bookings && bookings.length > 0 ? (
