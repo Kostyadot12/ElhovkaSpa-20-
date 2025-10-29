@@ -4,10 +4,12 @@
 This is a full-stack JavaScript application designed to integrate with the YClients API. Its primary purpose is to display client bookings, allow filtering by various criteria, and provide detailed information for each booking. The project aims to offer a comprehensive dashboard for managing and analyzing booking data, including payment analysis (subscriptions vs. cash) and administrator effectiveness tracking. It is built for production, featuring robust caching, error handling, and a user-friendly interface.
 
 **Latest Update (Oct 29, 2025):** 
+- **Progress Indicator**: Real-time SSE streaming shows "Загружено X из Y (Z%)" during API loading
 - Added "Загрузить с API" button for manual data loading with full pagination support
 - Separated data viewing (from cache/DB) from data loading (API requests with pagination)
 - Date range selector now loads from cache immediately, manual API loading on demand
 - Implemented POST /api/bookings/load-range endpoint with automatic pagination (300 records/page)
+- SSE (Server-Sent Events) for real-time progress updates with buffered parser
 - Fixed cache invalidation using predicate-based query key matching
 - Added DateRangeSelector with 6 quick presets + custom dual-month calendar
 - Implemented buffered custom range selection to prevent duplicate API calls
@@ -47,7 +49,9 @@ The application follows a modular, component-based architecture with a clear sep
   - **Two-stage loading**: View from cache/DB (instant), load from API (manual, on-demand)
   - **Manual API Loading**: "Загрузить с API" button triggers `/api/bookings/load-range` endpoint
   - **Automatic Pagination**: Backend handles pagination (300 records/page) with 500ms delay between requests
-  - **Progress Feedback**: Toast notification shows total bookings loaded and number of API requests made
+  - **Real-time Progress**: SSE (Server-Sent Events) streams progress updates showing "Загружено X из Y (Z%)"
+  - **Buffered SSE Parser**: Frontend uses buffered stream processing to safely handle chunk-split JSON payloads
+  - **Progress Feedback**: Button text updates in real-time during loading, toast notification on completion
   - **Cache Invalidation**: Uses predicate-based matching for dynamic query keys
   - `UPSERT` logic for updating existing and adding new records
   - Moscow Time (UTC+3) offset handling
