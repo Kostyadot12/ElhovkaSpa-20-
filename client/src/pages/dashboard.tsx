@@ -47,13 +47,56 @@ export default function Dashboard() {
   const [selectedBooking, setSelectedBooking] = useState<BookingRecord | null>(null);
   const { toast } = useToast();
 
-  // Получить записи за выбранный диапазон дат
+  // Получить записи из кэша (БД) за выбранный диапазон дат
   const { startDate, endDate } = getDateRangeTimestamps(dateRange);
-  const { data: bookingsResponse, isLoading: bookingsLoading, refetch: refetchBookings } = useQuery<YClientsApiResponse<BookingRecord[]>>({
+  const { data: bookingsResponse, isLoading: bookingsLoading } = useQuery<YClientsApiResponse<BookingRecord[]>>({
     queryKey: [`/api/bookings?start_date=${startDate}&end_date=${endDate}&count=1000`],
   });
 
   const bookings = bookingsResponse?.data || [];
+
+  // Мутация для загрузки данных с API (с пагинацией)
+  const loadFromApiMutation = useMutation({
+    mutationFn: async () => {
+      console.log('[Dashboard] Starting API load...');
+      const startDateFormatted = formatDate(dateRange.from);
+      const endDateFormatted = formatDate(dateRange.to);
+      
+      console.log('[Dashboard] Dates:', startDateFormatted, endDateFormatted);
+      
+      const response = await apiRequest('POST', '/api/bookings/load-range', {
+        start_date: startDateFormatted,
+        end_date: endDateFormatted,
+      });
+      
+      const data = await response.json();
+      console.log('[Dashboard] API response:', data);
+      return data;
+    },
+    onSuccess: (data: any) => {
+      console.log('[Dashboard] onSuccess called with data:', data);
+      toast({
+        title: "Данные загружены",
+        description: `Загружено ${data.totalBookings} записей за ${data.pagesLoaded} запросов к API`,
+      });
+      // Инвалидируем кэш чтобы обновить данные на экране
+      // Инвалидируем все запросы к /api/bookings независимо от параметров
+      queryClient.invalidateQueries({ 
+        predicate: (query) => 
+          typeof query.queryKey[0] === 'string' && 
+          query.queryKey[0].startsWith('/api/bookings')
+      });
+      console.log('[Dashboard] Cache invalidated');
+    },
+    onError: (error: any) => {
+      console.error('[Dashboard] onError called:', error);
+      toast({
+        variant: "destructive",
+        title: "Ошибка загрузки",
+        description: error.message || "Не удалось загрузить данные с API",
+      });
+    },
+  });
 
   const handleDateRangeChange = (range: DateRange, preset?: DatePreset) => {
     setDateRange(range);
@@ -254,6 +297,23 @@ export default function Dashboard() {
               Записей: {bookings.length}
             </Badge>
           </div>
+          <Button
+            onClick={() => loadFromApiMutation.mutate()}
+            disabled={loadFromApiMutation.isPending}
+            data-testid="button-load-from-api"
+          >
+            {loadFromApiMutation.isPending ? (
+              <>
+                <RefreshCw className="mr-2 h-4 w-4 animate-spin" />
+                Загрузка с API...
+              </>
+            ) : (
+              <>
+                <Download className="mr-2 h-4 w-4" />
+                Загрузить с API
+              </>
+            )}
+          </Button>
         </div>
         {bookingsLoading ? (
           <TableLoadingSkeleton />

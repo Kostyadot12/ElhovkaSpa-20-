@@ -26,6 +26,44 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // Apply general rate limiter to all API routes
   app.use("/api", generalLimiter);
   
+  // Загрузить записи за диапазон дат с API (с пагинацией)
+  app.post("/api/bookings/load-range", costlyLimiter, async (req, res) => {
+    try {
+      const { start_date, end_date } = req.body;
+      
+      if (!start_date || !/^\d{4}-\d{2}-\d{2}$/.test(start_date)) {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid start_date format. Expected YYYY-MM-DD",
+        });
+      }
+
+      if (!end_date || !/^\d{4}-\d{2}-\d{2}$/.test(end_date)) {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid end_date format. Expected YYYY-MM-DD",
+        });
+      }
+
+      console.log(`[API] Starting load for range ${start_date} to ${end_date}...`);
+      const result = await yclientsService.loadBookingsRange(start_date, end_date);
+      
+      res.json({
+        success: true,
+        pagesLoaded: result.pagesLoaded,
+        totalBookings: result.totalBookings,
+        dateRange: result.dateRange,
+        message: `Successfully loaded ${result.totalBookings} bookings from ${result.pagesLoaded} pages`,
+      });
+    } catch (error: any) {
+      console.error("Error in /api/bookings/load-range:", error);
+      res.status(500).json({
+        success: false,
+        message: error.message || "Failed to load bookings from API",
+      });
+    }
+  });
+
   // Backfill bookings for any date - загрузить ВСЕ записи за выбранную дату
   app.post("/api/bookings/backfill-date", async (req, res) => {
     try {
