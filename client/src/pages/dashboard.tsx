@@ -319,7 +319,7 @@ export default function Dashboard() {
 
           <div>
             <h2 className="text-lg font-semibold mb-3">Выручка</h2>
-            <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
+            <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-4">
               <StatCard
                 title="Наличные/карта (руб)"
                 value={Math.round(dateStats.totalCashRevenue).toLocaleString('ru-RU')}
