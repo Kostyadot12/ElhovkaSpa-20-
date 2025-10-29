@@ -80,7 +80,7 @@ export default function Dashboard() {
   // Вычислить статистику за выбранную дату из загруженных записей
   const dateStats = {
     totalBookings: bookings.length,
-    confirmedBookings: bookings.filter(b => b.attendance === 0 && b.confirmed === 1).length,
+    confirmedBookings: bookings.filter(b => b.confirmed === 1).length,
     attendedBookings: bookings.filter(b => b.attendance === 1).length,
     noShowBookings: bookings.filter(b => b.attendance === -1).length,
     // Payment statistics
