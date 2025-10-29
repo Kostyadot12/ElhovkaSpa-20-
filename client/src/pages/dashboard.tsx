@@ -78,12 +78,11 @@ export default function Dashboard() {
   const bookings = bookingsResponse?.data || [];
 
   // Вычислить статистику за выбранную дату из загруженных записей
-  // YClients attendance: 0=waiting, 1=attended, 2=no-show, -1=cancelled
+  // YClients attendance: 0=waiting, 1=attended, 2=confirmed, -1=cancelled
   const dateStats = {
     totalBookings: bookings.length,
-    confirmedBookings: bookings.filter(b => b.attendance === 0 && b.confirmed === 1).length,
+    confirmedBookings: bookings.filter(b => b.attendance === 2 || (b.attendance === 0 && b.confirmed === 1)).length,
     attendedBookings: bookings.filter(b => b.attendance === 1).length,
-    noShowBookings: bookings.filter(b => b.attendance === 2).length,
     cancelledBookings: bookings.filter(b => b.attendance === -1 || b.deleted).length,
     // Payment statistics
     subscriptionBookings: bookings.filter(b => b.payment_type === 'subscription').length,
@@ -152,7 +151,7 @@ export default function Dashboard() {
         <>
           <div>
             <h2 className="text-lg font-semibold mb-3">Статус записей</h2>
-            <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-5">
+            <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-4">
               <StatCard
                 title="Всего записей"
                 value={dateStats.totalBookings}
@@ -170,12 +169,6 @@ export default function Dashboard() {
                 value={dateStats.attendedBookings}
                 icon={Users}
                 testId="stat-attended-bookings"
-              />
-              <StatCard
-                title="Не пришли"
-                value={dateStats.noShowBookings}
-                icon={UserX}
-                testId="stat-no-show-bookings"
               />
               <StatCard
                 title="Отменено"
