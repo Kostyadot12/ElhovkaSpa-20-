@@ -55,18 +55,115 @@ export default function Dashboard() {
 
   const bookings = bookingsResponse?.data || [];
 
-  // Мутация для загрузки данных с API (с пагинацией)
+  // Состояние для прогресса загрузки
+  const [loadProgress, setLoadProgress] = useState<{
+    loaded: number;
+    total: number;
+    percentage: number;
+  } | null>(null);
+
+  // Мутация для загрузки данных с API (с пагинацией и SSE для прогресса)
   const loadFromApiMutation = useMutation({
     mutationFn: async () => {
       const startDateFormatted = formatDate(dateRange.from);
       const endDateFormatted = formatDate(dateRange.to);
       
-      const response = await apiRequest('POST', '/api/bookings/load-range', {
-        start_date: startDateFormatted,
-        end_date: endDateFormatted,
+      return new Promise((resolve, reject) => {
+        // Создаем fetch запрос с SSE
+        fetch('/api/bookings/load-range', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            start_date: startDateFormatted,
+            end_date: endDateFormatted,
+          }),
+        })
+          .then(response => {
+            if (!response.ok) {
+              throw new Error('Failed to start loading');
+            }
+
+            const reader = response.body?.getReader();
+            const decoder = new TextDecoder();
+
+            if (!reader) {
+              reject(new Error('No response body'));
+              return;
+            }
+
+            const processStream = async () => {
+              let buffer = '';
+              
+              try {
+                while (true) {
+                  const { done, value } = await reader.read();
+                  if (done) break;
+
+                  // Декодируем chunk с опцией stream для корректной обработки многобайтовых символов
+                  buffer += decoder.decode(value, { stream: true });
+                  
+                  // Обрабатываем только полные строки (заканчивающиеся на \n)
+                  let newlineIndex;
+                  while ((newlineIndex = buffer.indexOf('\n')) !== -1) {
+                    const line = buffer.slice(0, newlineIndex).trim();
+                    buffer = buffer.slice(newlineIndex + 1);
+
+                    if (line.startsWith('data: ')) {
+                      try {
+                        const data = JSON.parse(line.slice(6));
+
+                        if (data.type === 'progress') {
+                          // Обновляем прогресс
+                          setLoadProgress({
+                            loaded: data.loaded,
+                            total: data.total,
+                            percentage: data.percentage,
+                          });
+                        } else if (data.type === 'complete') {
+                          // Загрузка завершена
+                          setLoadProgress(null);
+                          resolve(data);
+                          return;
+                        } else if (data.type === 'error') {
+                          setLoadProgress(null);
+                          reject(new Error(data.message));
+                          return;
+                        }
+                      } catch (parseError) {
+                        // Игнорируем ошибки парсинга отдельных строк
+                        console.warn('Failed to parse SSE line:', line, parseError);
+                      }
+                    }
+                  }
+                }
+                
+                // Обрабатываем оставшиеся данные в буфере после завершения stream
+                if (buffer.trim()) {
+                  const line = buffer.trim();
+                  if (line.startsWith('data: ')) {
+                    try {
+                      const data = JSON.parse(line.slice(6));
+                      if (data.type === 'complete') {
+                        setLoadProgress(null);
+                        resolve(data);
+                      }
+                    } catch (parseError) {
+                      console.warn('Failed to parse final SSE line:', line, parseError);
+                    }
+                  }
+                }
+              } catch (error) {
+                setLoadProgress(null);
+                reject(error);
+              }
+            };
+
+            processStream();
+          })
+          .catch(reject);
       });
-      
-      return response.json();
     },
     onSuccess: (data: any) => {
       toast({
@@ -74,7 +171,6 @@ export default function Dashboard() {
         description: `Загружено ${data.totalBookings} записей за ${data.pagesLoaded} запросов к API`,
       });
       // Инвалидируем кэш чтобы обновить данные на экране
-      // Инвалидируем все запросы к /api/bookings независимо от параметров
       queryClient.invalidateQueries({ 
         predicate: (query) => 
           typeof query.queryKey[0] === 'string' && 
@@ -82,6 +178,7 @@ export default function Dashboard() {
       });
     },
     onError: (error: any) => {
+      setLoadProgress(null);
       toast({
         variant: "destructive",
         title: "Ошибка загрузки",
@@ -295,10 +392,17 @@ export default function Dashboard() {
             data-testid="button-load-from-api"
           >
             {loadFromApiMutation.isPending ? (
-              <>
-                <RefreshCw className="mr-2 h-4 w-4 animate-spin" />
-                Загрузка с API...
-              </>
+              loadProgress ? (
+                <>
+                  <RefreshCw className="mr-2 h-4 w-4 animate-spin" />
+                  Загружено {loadProgress.loaded} из {loadProgress.total} ({loadProgress.percentage}%)
+                </>
+              ) : (
+                <>
+                  <RefreshCw className="mr-2 h-4 w-4 animate-spin" />
+                  Загрузка с API...
+                </>
+              )
             ) : (
               <>
                 <Download className="mr-2 h-4 w-4" />

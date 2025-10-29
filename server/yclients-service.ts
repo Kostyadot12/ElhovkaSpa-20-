@@ -728,7 +728,11 @@ export class YClientsService {
   }
 
   // Загрузить все записи за диапазон дат с пагинацией (принудительно из API)
-  async loadBookingsRange(startDate: string, endDate: string): Promise<{
+  async loadBookingsRange(
+    startDate: string, 
+    endDate: string,
+    onProgress?: (data: { loaded: number; total: number; percentage: number; currentPage: number }) => void
+  ): Promise<{
     pagesLoaded: number;
     totalBookings: number;
     dateRange: { startDate: string; endDate: string };
@@ -746,9 +750,67 @@ export class YClientsService {
       let totalBookings = 0;
       const pageSize = 300; // Максимум на страницу
 
-      // Загружаем страницы пока есть данные
+      // Сначала делаем запрос чтобы узнать общее количество
+      const firstParams = {
+        start_date: startDate,
+        end_date: endDate,
+        page: 1,
+        count: pageSize,
+      };
+
+      const firstResponse = await this.client.get<YClientsApiResponse<BookingRecord[]>>(
+        `/records/${this.companyId}`,
+        { 
+          params: firstParams,
+          headers: this.getAuthHeaders()
+        }
+      );
+
+      if (!firstResponse.data.success || !firstResponse.data.data) {
+        console.log(`[YClients Load Range] No data found`);
+        return {
+          pagesLoaded: 0,
+          totalBookings: 0,
+          dateRange: { startDate, endDate },
+        };
+      }
+
+      // Получаем общее количество из meta или оцениваем
+      const estimatedTotal = firstResponse.data.meta?.total_count || firstResponse.data.data.length;
+      console.log(`[YClients Load Range] Estimated total: ${estimatedTotal} bookings`);
+
+      // Обрабатываем первую страницу
+      const firstBookings = firstResponse.data.data;
+      console.log(`[YClients Load Range] Page ${page} loaded ${firstBookings.length} bookings`);
+
+      const normalizedFirstBookings = firstBookings.map(b => this.normalizeBookingRecord(b));
+      await storage.upsertBookings(normalizedFirstBookings);
+      totalBookings += firstBookings.length;
+
+      // Отправляем прогресс для первой страницы
+      if (onProgress) {
+        const percentage = estimatedTotal > 0 ? Math.round((totalBookings / estimatedTotal) * 100) : 100;
+        onProgress({ loaded: totalBookings, total: estimatedTotal, percentage, currentPage: page });
+      }
+
+      // Если первая страница содержит все данные - возвращаемся
+      if (firstBookings.length < pageSize) {
+        console.log(`[YClients Load Range] All data loaded on first page`);
+        return {
+          pagesLoaded: page,
+          totalBookings,
+          dateRange: { startDate, endDate },
+        };
+      }
+
+      page++;
+
+      // Загружаем оставшиеся страницы
       while (true) {
         console.log(`[YClients Load Range] Loading page ${page}...`);
+
+        // Небольшая задержка между запросами для rate limiting
+        await new Promise(resolve => setTimeout(resolve, 500));
 
         const params = {
           start_date: startDate,
@@ -780,6 +842,12 @@ export class YClientsService {
         await storage.upsertBookings(normalizedBookings);
         totalBookings += bookings.length;
 
+        // Отправляем прогресс
+        if (onProgress) {
+          const percentage = estimatedTotal > 0 ? Math.round((totalBookings / estimatedTotal) * 100) : 100;
+          onProgress({ loaded: totalBookings, total: estimatedTotal, percentage, currentPage: page });
+        }
+
         // Если получили меньше чем запрашивали - это последняя страница
         if (bookings.length < pageSize) {
           console.log(`[YClients Load Range] Page ${page} returned ${bookings.length} < ${pageSize}, last page reached`);
@@ -787,9 +855,6 @@ export class YClientsService {
         }
 
         page++;
-
-        // Небольшая задержка между запросами для rate limiting
-        await new Promise(resolve => setTimeout(resolve, 500));
       }
 
       console.log(`[YClients Load Range] Completed! Loaded ${page} pages, ${totalBookings} total bookings for ${startDate} to ${endDate}`);

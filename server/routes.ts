@@ -26,7 +26,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // Apply general rate limiter to all API routes
   app.use("/api", generalLimiter);
   
-  // Загрузить записи за диапазон дат с API (с пагинацией)
+  // Загрузить записи за диапазон дат с API (с пагинацией) - SSE для прогресса
   app.post("/api/bookings/load-range", costlyLimiter, async (req, res) => {
     try {
       const { start_date, end_date } = req.body;
@@ -45,21 +45,55 @@ export async function registerRoutes(app: Express): Promise<Server> {
         });
       }
 
+      // Настроим SSE заголовки
+      res.setHeader('Content-Type', 'text/event-stream');
+      res.setHeader('Cache-Control', 'no-cache');
+      res.setHeader('Connection', 'keep-alive');
+      res.flushHeaders();
+
       console.log(`[API] Starting load for range ${start_date} to ${end_date}...`);
-      const result = await yclientsService.loadBookingsRange(start_date, end_date);
-      
-      res.json({
-        success: true,
-        pagesLoaded: result.pagesLoaded,
-        totalBookings: result.totalBookings,
-        dateRange: result.dateRange,
-        message: `Successfully loaded ${result.totalBookings} bookings from ${result.pagesLoaded} pages`,
-      });
+
+      // Callback для отправки прогресса
+      const sendProgress = (data: { loaded: number; total: number; percentage: number; currentPage: number }) => {
+        const message = {
+          type: 'progress',
+          loaded: data.loaded,
+          total: data.total,
+          percentage: data.percentage,
+          currentPage: data.currentPage,
+        };
+        res.write(`data: ${JSON.stringify(message)}\n\n`);
+      };
+
+      try {
+        const result = await yclientsService.loadBookingsRange(start_date, end_date, sendProgress);
+        
+        // Отправляем финальное сообщение
+        const finalMessage = {
+          type: 'complete',
+          success: true,
+          pagesLoaded: result.pagesLoaded,
+          totalBookings: result.totalBookings,
+          dateRange: result.dateRange,
+          message: `Successfully loaded ${result.totalBookings} bookings from ${result.pagesLoaded} pages`,
+        };
+        res.write(`data: ${JSON.stringify(finalMessage)}\n\n`);
+        res.end();
+      } catch (error: any) {
+        console.error("Error in /api/bookings/load-range:", error);
+        const errorMessage = {
+          type: 'error',
+          success: false,
+          message: error.message || "Failed to load bookings from API",
+        };
+        res.write(`data: ${JSON.stringify(errorMessage)}\n\n`);
+        res.end();
+      }
     } catch (error: any) {
-      console.error("Error in /api/bookings/load-range:", error);
+      console.error("Error setting up /api/bookings/load-range:", error);
       res.status(500).json({
         success: false,
-        message: error.message || "Failed to load bookings from API",
+        message: error.message || "Failed to setup loading stream",
       });
     }
   });
