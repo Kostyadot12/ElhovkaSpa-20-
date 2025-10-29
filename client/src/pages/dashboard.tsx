@@ -194,12 +194,6 @@ export default function Dashboard() {
                 testId="stat-cash-bookings"
               />
               <StatCard
-                title="Смешанная"
-                value={dateStats.mixedBookings}
-                icon={DollarSign}
-                testId="stat-mixed-bookings"
-              />
-              <StatCard
                 title="Не оплачено"
                 value={dateStats.unpaidBookings}
                 icon={AlertCircle}
