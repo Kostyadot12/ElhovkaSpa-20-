@@ -58,23 +58,17 @@ export default function Dashboard() {
   // Мутация для загрузки данных с API (с пагинацией)
   const loadFromApiMutation = useMutation({
     mutationFn: async () => {
-      console.log('[Dashboard] Starting API load...');
       const startDateFormatted = formatDate(dateRange.from);
       const endDateFormatted = formatDate(dateRange.to);
-      
-      console.log('[Dashboard] Dates:', startDateFormatted, endDateFormatted);
       
       const response = await apiRequest('POST', '/api/bookings/load-range', {
         start_date: startDateFormatted,
         end_date: endDateFormatted,
       });
       
-      const data = await response.json();
-      console.log('[Dashboard] API response:', data);
-      return data;
+      return response.json();
     },
     onSuccess: (data: any) => {
-      console.log('[Dashboard] onSuccess called with data:', data);
       toast({
         title: "Данные загружены",
         description: `Загружено ${data.totalBookings} записей за ${data.pagesLoaded} запросов к API`,
@@ -86,10 +80,8 @@ export default function Dashboard() {
           typeof query.queryKey[0] === 'string' && 
           query.queryKey[0].startsWith('/api/bookings')
       });
-      console.log('[Dashboard] Cache invalidated');
     },
     onError: (error: any) => {
-      console.error('[Dashboard] onError called:', error);
       toast({
         variant: "destructive",
         title: "Ошибка загрузки",

@@ -4,7 +4,12 @@
 This is a full-stack JavaScript application designed to integrate with the YClients API. Its primary purpose is to display client bookings, allow filtering by various criteria, and provide detailed information for each booking. The project aims to offer a comprehensive dashboard for managing and analyzing booking data, including payment analysis (subscriptions vs. cash) and administrator effectiveness tracking. It is built for production, featuring robust caching, error handling, and a user-friendly interface.
 
 **Latest Update (Oct 29, 2025):** 
-- Added DateRangeSelector with 6 quick presets (Today, Yesterday, This Week, Last Week, This Month, Last Month) + custom dual-month calendar
+- Added "Загрузить с API" button for manual data loading with full pagination support
+- Separated data viewing (from cache/DB) from data loading (API requests with pagination)
+- Date range selector now loads from cache immediately, manual API loading on demand
+- Implemented POST /api/bookings/load-range endpoint with automatic pagination (300 records/page)
+- Fixed cache invalidation using predicate-based query key matching
+- Added DateRangeSelector with 6 quick presets + custom dual-month calendar
 - Implemented buffered custom range selection to prevent duplicate API calls
 - Fixed phone masking implementation - last 2 digits hidden with ** in all UI views
 
@@ -38,7 +43,15 @@ The application follows a modular, component-based architecture with a clear sep
     - `first_cost`, `cost`, `cost_to_pay`, `manual_cost`: In RUBLES (no conversion needed)
     - **DO NOT divide by 100** - all amounts are already in rubles, not kopecks
     - This is essential for accurate revenue calculations
-- **Data Loading**: Flexible system for loading bookings for any date with pagination, `UPSERT` logic for updating existing and adding new records, Moscow Time (UTC+3) offset handling, and batch upserts for performance.
+- **Data Loading**: 
+  - **Two-stage loading**: View from cache/DB (instant), load from API (manual, on-demand)
+  - **Manual API Loading**: "Загрузить с API" button triggers `/api/bookings/load-range` endpoint
+  - **Automatic Pagination**: Backend handles pagination (300 records/page) with 500ms delay between requests
+  - **Progress Feedback**: Toast notification shows total bookings loaded and number of API requests made
+  - **Cache Invalidation**: Uses predicate-based matching for dynamic query keys
+  - `UPSERT` logic for updating existing and adding new records
+  - Moscow Time (UTC+3) offset handling
+  - Batch upserts for performance
 - **Caching**: Multi-level caching strategy:
     - **Past days**: Data served exclusively from the database with infinite TTL (0 API requests).
     - **Current day**: Data updated every 10 minutes based on the latest `updatedAt` timestamp.
