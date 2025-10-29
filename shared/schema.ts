@@ -195,9 +195,16 @@ export interface BookingFilters {
 export type BookingStatus = 'confirmed' | 'attended' | 'cancelled' | 'pending' | 'no-show';
 
 export function getBookingStatus(booking: BookingRecord): BookingStatus {
+  // YClients API attendance values:
+  // 0 = waiting (no status yet)
+  // 1 = attended (client came)
+  // 2 = no-show (client didn't come)
+  // -1 = cancelled (appointment cancelled)
+  
   if (booking.deleted) return 'cancelled';
+  if (booking.attendance === -1 || booking.visit_attendance === -1) return 'cancelled';
   if (booking.attendance === 1 || booking.visit_attendance === 1) return 'attended';
-  if (booking.attendance === -1 || booking.visit_attendance === -1) return 'no-show';
+  if (booking.attendance === 2 || booking.visit_attendance === 2) return 'no-show';
   if (booking.confirmed === 1) return 'confirmed';
   return 'pending';
 }
@@ -217,8 +224,11 @@ export function getBookingStatusLabel(status: BookingStatus): string {
 export type PaymentType = 'subscription' | 'cash' | 'mixed' | 'unpaid';
 
 export function getPaymentType(booking: BookingRecord): PaymentType {
-  // Если клиент не пришёл (no-show: attendance = -1) - запись неоплачена
-  if (booking.attendance === -1 || booking.visit_attendance === -1) return 'unpaid';
+  // YClients API attendance values:
+  // 0 = waiting, 1 = attended, 2 = no-show, -1 = cancelled
+  
+  // Если клиент не пришёл (no-show: attendance = 2) - запись неоплачена
+  if (booking.attendance === 2 || booking.visit_attendance === 2) return 'unpaid';
   
   // Если paid_full = 0 - запись не оплачена (долг)
   if (booking.paid_full === 0) return 'unpaid';

@@ -5,7 +5,7 @@ import { EmptyState } from "@/components/empty-state";
 import { BookingsTable } from "@/components/bookings-table";
 import { BookingDetailDialog } from "@/components/booking-detail-dialog";
 import { DashboardStats, BookingRecord, YClientsApiResponse } from "@shared/schema";
-import { Calendar as CalendarIcon, CheckCircle2, Users, CalendarX, Download, RefreshCw, CreditCard, Ticket, DollarSign, AlertCircle, UserX } from "lucide-react";
+import { Calendar as CalendarIcon, CheckCircle2, Users, CalendarX, Download, RefreshCw, CreditCard, Ticket, DollarSign, AlertCircle, UserX, XCircle } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Calendar } from "@/components/ui/calendar";
@@ -78,11 +78,13 @@ export default function Dashboard() {
   const bookings = bookingsResponse?.data || [];
 
   // Вычислить статистику за выбранную дату из загруженных записей
+  // YClients attendance: 0=waiting, 1=attended, 2=no-show, -1=cancelled
   const dateStats = {
     totalBookings: bookings.length,
-    confirmedBookings: bookings.filter(b => b.confirmed === 1).length,
+    confirmedBookings: bookings.filter(b => b.attendance === 0 && b.confirmed === 1).length,
     attendedBookings: bookings.filter(b => b.attendance === 1).length,
-    noShowBookings: bookings.filter(b => b.attendance === -1).length,
+    noShowBookings: bookings.filter(b => b.attendance === 2).length,
+    cancelledBookings: bookings.filter(b => b.attendance === -1 || b.deleted).length,
     // Payment statistics
     subscriptionBookings: bookings.filter(b => b.payment_type === 'subscription').length,
     cashBookings: bookings.filter(b => b.payment_type === 'cash').length,
@@ -150,7 +152,7 @@ export default function Dashboard() {
         <>
           <div>
             <h2 className="text-lg font-semibold mb-3">Статус записей</h2>
-            <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-4">
+            <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-5">
               <StatCard
                 title="Всего записей"
                 value={dateStats.totalBookings}
@@ -174,6 +176,12 @@ export default function Dashboard() {
                 value={dateStats.noShowBookings}
                 icon={UserX}
                 testId="stat-no-show-bookings"
+              />
+              <StatCard
+                title="Отменено"
+                value={dateStats.cancelledBookings}
+                icon={XCircle}
+                testId="stat-cancelled-bookings"
               />
             </div>
           </div>

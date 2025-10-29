@@ -45,11 +45,16 @@ The application follows a modular, component-based architecture with a clear sep
 
 ### Feature Specifications
 - **Booking Statuses**: `confirmed`, `attended`, `cancelled`, `pending`, `no-show`.
+- **YClients Attendance Values**:
+  - `0`: Waiting (no status yet) → `confirmed` if confirmed=1, else `pending`
+  - `1`: Client attended → `attended`
+  - `2`: Client didn't show up → `no-show` (unpaid)
+  - `-1`: Appointment cancelled → `cancelled`
 - **Payment Types**: 
   - `cash`: paid_full = 1 AND all services have cost_to_pay > 0
   - `subscription`: paid_full = 1 AND all services have cost_to_pay = 0
   - `mixed`: paid_full = 1 AND some services have cost_to_pay = 0, others > 0
-  - `unpaid`: attendance = -1 (no-show) OR paid_full = 0 (debt)
+  - `unpaid`: attendance = 2 (no-show) OR paid_full = 0 (debt)
 - **Revenue Calculation**: Only `cash` and `mixed` bookings contribute to totalCashRevenue; `unpaid` bookings are excluded
 - **Unpaid Tracking**: 
   - Dashboard displays count of unpaid bookings and total debt amount
