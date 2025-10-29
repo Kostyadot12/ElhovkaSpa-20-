@@ -3,7 +3,10 @@
 ## Overview
 This is a full-stack JavaScript application designed to integrate with the YClients API. Its primary purpose is to display client bookings, allow filtering by various criteria, and provide detailed information for each booking. The project aims to offer a comprehensive dashboard for managing and analyzing booking data, including payment analysis (subscriptions vs. cash) and administrator effectiveness tracking. It is built for production, featuring robust caching, error handling, and a user-friendly interface.
 
-**Latest Update (Oct 29, 2025):** Corrected booking status system to match official YClients documentation - now using exactly 4 statuses instead of 5.
+**Latest Update (Oct 29, 2025):** 
+- Added DateRangeSelector with 6 quick presets (Today, Yesterday, This Week, Last Week, This Month, Last Month) + custom dual-month calendar
+- Implemented buffered custom range selection to prevent duplicate API calls
+- Fixed phone masking implementation - last 2 digits hidden with ** in all UI views
 
 ## User Preferences
 - I prefer simple language and clear explanations.
@@ -22,8 +25,9 @@ The application follows a modular, component-based architecture with a clear sep
 - **Typography**: Inter for UI elements and JetBrains Mono for code/numbers.
 - **Responsiveness**: Adaptive grid for various screen resolutions.
 - **Interactivity**: Elevation system for consistent hover/active states.
-- **Key Features**: Adaptive design, sidebar navigation, dashboard with statistics cards, date picker with Russian locale, smart loading buttons, booking list (table and card view), detailed booking view in a modal, skeleton screens for loading, empty states, and status badges.
+- **Key Features**: Adaptive design, sidebar navigation, dashboard with statistics cards, date range selector with presets and Russian locale, smart loading buttons, booking list (table and card view), detailed booking view in a modal, skeleton screens for loading, empty states, and status badges.
 - **Payment Analysis UI**: Dashboard statistics for subscription vs. cash bookings, colored coding for recent bookings, and a filter dropdown for payment types.
+- **Date Range Selection**: Two-panel interface with preset sidebar (6 quick options) and dual-month calendar for custom ranges. Buffered selection prevents intermediate API calls on first date click.
 
 ### Technical Implementations
 - **Frontend**: React, TypeScript, Tailwind CSS, Shadcn UI for components, Wouter for routing, TanStack Query for state management and caching, and date-fns for date handling.
@@ -80,9 +84,16 @@ The application follows a modular, component-based architecture with a clear sep
     - **Revenue**: Total from subscription sales (in rubles)
     - **Average Ticket**: Average subscription price
   - **UI Features**:
-    - Date range selector with presets (this week, last week, this month)
+    - Date range selector with presets (today, yesterday, this week, last week, this month, last month, custom)
     - Summary statistics cards
     - Ranking table by revenue with conversion rate badges
+- **Date Range Analysis**:
+  - Main dashboard supports flexible date range selection for analyzing bookings across different time periods
+  - 6 quick presets + custom calendar range (dual-month view)
+  - All statistics and filters recalculate automatically for selected date range
+  - Buffered custom selection: tempRange state prevents duplicate API calls until both from/to dates are selected
+  - Default preset: "Yesterday" for immediate relevant data on load
+  - Phone number masking: Last 2 digits hidden with ** in all views for privacy
 
 ## External Dependencies
 - **YClients REST API**: For fetching booking, staff, and service data.
