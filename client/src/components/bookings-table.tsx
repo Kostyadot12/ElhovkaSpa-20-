@@ -11,7 +11,7 @@ import { BookingStatusBadge } from "./booking-status-badge";
 import { BookingRecord, getBookingStatus } from "@shared/schema";
 import { format } from "date-fns";
 import { ru } from "date-fns/locale";
-import { cn } from "@/lib/utils";
+import { cn, maskPhone } from "@/lib/utils";
 
 interface BookingsTableProps {
   bookings: BookingRecord[];
@@ -94,7 +94,7 @@ export function BookingsTable({ bookings, onViewDetails }: BookingsTableProps) {
                         </p>
                         {booking.client?.phone && (
                           <p className="text-xs text-muted-foreground font-mono">
-                            {booking.client.phone}
+                            {maskPhone(booking.client.phone)}
                           </p>
                         )}
                       </div>

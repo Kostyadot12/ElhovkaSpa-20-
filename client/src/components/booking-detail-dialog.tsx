@@ -11,6 +11,7 @@ import { Calendar, Clock, User, Phone, Mail, MessageSquare, DollarSign } from "l
 import { format } from "date-fns";
 import { ru } from "date-fns/locale";
 import { Separator } from "@/components/ui/separator";
+import { maskPhone } from "@/lib/utils";
 
 interface BookingDetailDialogProps {
   booking: BookingRecord | null;
@@ -60,7 +61,7 @@ export function BookingDetailDialog({ booking, open, onOpenChange }: BookingDeta
                     {client.phone && (
                       <div className="flex items-center gap-2 text-sm text-muted-foreground">
                         <Phone className="h-4 w-4" />
-                        <span className="font-mono">{client.phone}</span>
+                        <span className="font-mono">{maskPhone(client.phone)}</span>
                       </div>
                     )}
                     {client.email && (
