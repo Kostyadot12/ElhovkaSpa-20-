@@ -33,13 +33,12 @@ export function BookingsTable({ bookings, onViewDetails }: BookingsTableProps) {
         <Table>
           <TableHeader>
             <TableRow className="hover:bg-transparent">
-              <TableHead className="font-semibold text-xs uppercase tracking-wider">ID</TableHead>
+              <TableHead className="font-semibold text-xs uppercase tracking-wider">Статус</TableHead>
               <TableHead className="font-semibold text-xs uppercase tracking-wider">Клиент</TableHead>
               <TableHead className="font-semibold text-xs uppercase tracking-wider">Дата</TableHead>
               <TableHead className="font-semibold text-xs uppercase tracking-wider">Время</TableHead>
               <TableHead className="font-semibold text-xs uppercase tracking-wider">Сотрудник</TableHead>
               <TableHead className="font-semibold text-xs uppercase tracking-wider">Услуги</TableHead>
-              <TableHead className="font-semibold text-xs uppercase tracking-wider">Статус</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -79,8 +78,8 @@ export function BookingsTable({ bookings, onViewDetails }: BookingsTableProps) {
                   aria-label={`Открыть детали записи ${clientName} на ${format(bookingDate, "d MMMM HH:mm", { locale: ru })}`}
                   data-testid={`row-booking-${booking.id}`}
                 >
-                  <TableCell className="font-mono text-sm" data-testid={`text-id-${booking.id}`}>
-                    {booking.id}
+                  <TableCell>
+                    <BookingStatusBadge status={status} />
                   </TableCell>
                   <TableCell>
                     <div className="flex items-center gap-3 min-w-0">
@@ -134,9 +133,6 @@ export function BookingsTable({ bookings, onViewDetails }: BookingsTableProps) {
                         </p>
                       )}
                     </div>
-                  </TableCell>
-                  <TableCell>
-                    <BookingStatusBadge status={status} />
                   </TableCell>
                 </TableRow>
               );
