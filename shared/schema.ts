@@ -7,7 +7,8 @@ import { z } from "zod";
 export const bookings = pgTable("bookings", {
   id: integer("id").primaryKey(),
   companyId: integer("company_id").notNull(),
-  staffId: integer("staff_id").notNull(),
+  staffId: integer("staff_id").notNull(), // Мастер, оказывающий услугу
+  createdUserId: integer("created_user_id"), // Администратор, создавший/изменивший запись
   clientId: integer("client_id"),
   visitId: varchar("visit_id"),
   datetime: integer("datetime").notNull(),
@@ -39,7 +40,8 @@ export const goodsTransactions = pgTable("goods_transactions", {
   id: serial("id").primaryKey(),
   transactionId: integer("transaction_id").notNull().unique(), // ID из YClients API
   bookingId: integer("booking_id").notNull(),
-  staffId: integer("staff_id").notNull(),
+  staffId: integer("staff_id").notNull(), // Мастер, оказывающий услугу
+  createdUserId: integer("created_user_id"), // Администратор, работающий с записью
   clientId: integer("client_id"),
   
   // Детали товара
@@ -92,11 +94,18 @@ export interface Service {
   amount?: number;
 }
 
+// YClients Staff Position (роль сотрудника)
+export interface StaffPosition {
+  id: number;
+  title: string; // "Администратор" | "Мастер" и т.д.
+}
+
 // YClients Staff Schema
 export interface Staff {
   id: number;
   name: string;
   specialization?: string;
+  position?: StaffPosition; // Роль сотрудника из API
   avatar?: string;
   avatar_big?: string;
   rating?: number;
@@ -130,7 +139,8 @@ export interface GoodsTransactionData {
 export interface BookingRecord {
   id: number;
   company_id: number;
-  staff_id: number;
+  staff_id: number; // Мастер, оказывающий услугу
+  created_user_id?: number; // Администратор, создавший/изменивший запись
   staff: Staff;
   services: Service[];
   client?: Client;

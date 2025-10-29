@@ -88,15 +88,24 @@ The application follows a modular, component-based architecture with a clear sep
   - Red highlighting (bg-red-50) for unpaid rows in table
   - Filter option "Не оплачено" to view only unpaid bookings
   - Database field `paidFull` stores YClients API `paid_full` status
-- **Administrator Analytics** (NEW):
+- **Administrator Analytics**:
   - Track administrator effectiveness in selling subscriptions to walk-in clients
+  - **Role Distinction (CRITICAL)**:
+    - `staff_id` = Service master (мастер) who performs treatments
+    - `created_user_id` = Administrator (администратор) who manages bookings, updates statuses, sells subscriptions
+    - YClients API: `position.title` field identifies role (e.g., "Администратор")
+  - **Data Schema**:
+    - `bookings.createdUserId`: Tracks which admin managed the booking
+    - `staff.position`: Contains role information (id, title)
+    - Admin analytics now groups by `createdUserId` instead of `staffId`
   - **Goods Transactions**: Automatically saved from `goods_transactions` field in YClients API
     - `goodId`: Nullable (manual goods may lack good_id)
     - `isSubscription`: True when `loyalty_abonement_id > 0`
     - `amount`: Negative for usage (-1), positive for purchase (>0)
+    - Linked to admins via `bookingId` → `booking.createdUserId` relationship
   - **Metrics**:
-    - **Potential**: Clients who came WITHOUT subscription (attendance=1, paymentType='cash')
-    - **Sold**: Subscriptions purchased (isSubscription=true, amount>0) by potential clients
+    - **Potential**: Clients managed by admin who came WITHOUT subscription (attendance=1, paymentType='cash', has createdUserId)
+    - **Sold**: Subscriptions purchased (isSubscription=true, amount>0) by admin's potential clients
     - **Conversion Rate**: (sold / potential) × 100%
     - **Revenue**: Total from subscription sales (in rubles)
     - **Average Ticket**: Average subscription price
@@ -104,6 +113,7 @@ The application follows a modular, component-based architecture with a clear sep
     - Date range selector with presets (today, yesterday, this week, last week, this month, last month, custom)
     - Summary statistics cards
     - Ranking table by revenue with conversion rate badges
+    - Admin names extracted from `booking.fullData.created_user.name`
 - **Date Range Analysis**:
   - Main dashboard supports flexible date range selection for analyzing bookings across different time periods
   - 6 quick presets + custom calendar range (dual-month view)

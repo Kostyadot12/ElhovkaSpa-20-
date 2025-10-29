@@ -10,11 +10,15 @@ import type {
 /**
  * Администратор Analytics Service
  * Анализирует эффективность администраторов в продаже абонементов walk-in клиентам
+ * 
+ * ВАЖНО: 
+ * - staffId = мастер, оказывающий услугу
+ * - createdUserId = администратор, работающий с записью (создает, меняет статус, продает абонементы)
  */
 
 interface AdminData {
-  staffId: number;
-  staffName: string;
+  adminId: number; // ID администратора (created_user_id из YClients API)
+  adminName: string;
   potentialClientIds: Set<number>; // Клиенты пришедшие БЕЗ абонемента
   soldTransactions: GoodsTransaction[]; // Проданные абонементы
 }
@@ -51,32 +55,36 @@ export class AdminAnalyticsService {
       for (const booking of bookings) {
         // Potential: клиент пришел (attendance = 1) И оплатил деньгами (paymentType = 'cash')
         // Это значит клиент пришел БЕЗ абонемента
-        if (booking.attendance === 1 && booking.paymentType === 'cash' && booking.clientId) {
-          const staffId = booking.staffId;
+        // ВАЖНО: используем createdUserId (администратор), а не staffId (мастер)
+        if (booking.attendance === 1 && booking.paymentType === 'cash' && booking.clientId && booking.createdUserId) {
+          const adminId = booking.createdUserId;
           
-          if (!adminDataMap.has(staffId)) {
+          if (!adminDataMap.has(adminId)) {
             // Получить имя администратора из fullData
-            const staffName = this.getStaffName(booking);
-            adminDataMap.set(staffId, {
-              staffId,
-              staffName,
+            const adminName = this.getAdminName(booking);
+            adminDataMap.set(adminId, {
+              adminId,
+              adminName,
               potentialClientIds: new Set(),
               soldTransactions: [],
             });
           }
 
-          const adminData = adminDataMap.get(staffId)!;
+          const adminData = adminDataMap.get(adminId)!;
           adminData.potentialClientIds.add(booking.clientId);
         }
       }
 
       // 4b. Добавить проданные абонементы для каждого администратора
       for (const transaction of salesTransactions) {
-        const staffId = transaction.staffId;
         const clientId = transaction.clientId;
+        const adminId = transaction.createdUserId;
+        
+        // Пропустить транзакции без администратора
+        if (!adminId) continue;
 
         // Проверить что этот клиент был в potential (пришел без абонемента)
-        const adminData = adminDataMap.get(staffId);
+        const adminData = adminDataMap.get(adminId);
         if (adminData && clientId && adminData.potentialClientIds.has(clientId)) {
           adminData.soldTransactions.push(transaction);
         }
@@ -96,8 +104,8 @@ export class AdminAnalyticsService {
         const averageTicket = sold > 0 ? revenue / sold : 0;
 
         adminStats.push({
-          staffId: adminData.staffId,
-          staffName: adminData.staffName,
+          staffId: adminData.adminId, // Используем adminId (но поле называется staffId для обратной совместимости)
+          staffName: adminData.adminName,
           potential,
           sold,
           conversionRate: Math.round(conversionRate * 100) / 100, // 2 знака после запятой
@@ -143,16 +151,25 @@ export class AdminAnalyticsService {
 
   /**
    * Извлечь имя администратора из booking.fullData
+   * Администратор - это created_user, не staff (staff = мастер)
    */
-  private getStaffName(booking: Booking): string {
+  private getAdminName(booking: Booking): string {
     try {
       const fullData = booking.fullData as any;
+      
+      // Попробовать получить имя из created_user
+      if (fullData?.created_user?.name) {
+        return fullData.created_user.name;
+      }
+      
+      // Fallback: если нет created_user, попробовать staff (на случай если данные неполные)
       if (fullData?.staff?.name) {
         return fullData.staff.name;
       }
-      return `ID ${booking.staffId}`;
+      
+      return `ID ${booking.createdUserId || booking.staffId}`;
     } catch {
-      return `ID ${booking.staffId}`;
+      return `ID ${booking.createdUserId || booking.staffId}`;
     }
   }
 }
