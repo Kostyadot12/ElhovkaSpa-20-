@@ -48,10 +48,19 @@ export class AdminAnalyticsService {
       // 3. Отфильтровать транзакции - только продажи (amount > 0)
       const salesTransactions = subscriptionTransactions.filter(t => t.amount !== null && t.amount > 0);
 
-      // 4. Собрать данные по администраторам
+      // 4. Создать кэш имён администраторов из всех bookings
+      const adminNamesCache = new Map<number, string>();
+      for (const booking of bookings) {
+        if (booking.createdUserId) {
+          const name = this.getAdminName(booking);
+          adminNamesCache.set(booking.createdUserId, name);
+        }
+      }
+
+      // 4a. Собрать данные по администраторам
       const adminDataMap = new Map<number, AdminData>();
 
-      // 4a. Собрать potential клиентов для каждого администратора
+      // 4b. Собрать potential клиентов для каждого администратора
       for (const booking of bookings) {
         // Potential: клиент пришел (attendance = 1) И оплатил деньгами (paymentType = 'cash')
         // Это значит клиент пришел БЕЗ абонемента
@@ -75,17 +84,38 @@ export class AdminAnalyticsService {
         }
       }
 
-      // 4b. Добавить проданные абонементы для каждого администратора
+      // 4c. Добавить проданные абонементы для каждого администратора
       for (const transaction of salesTransactions) {
         const clientId = transaction.clientId;
-        const adminId = transaction.createdUserId;
+        // ИСПОЛЬЗУЕМ masterId - администратор, который продал абонемент
+        const adminId = transaction.masterId;
         
-        // Пропустить транзакции без администратора
-        if (!adminId) continue;
+        // Пропустить транзакции без администратора или клиента
+        if (!adminId || !clientId) continue;
 
-        // Проверить что этот клиент был в potential (пришел без абонемента)
-        const adminData = adminDataMap.get(adminId);
-        if (adminData && clientId && adminData.potentialClientIds.has(clientId)) {
+        // Если администратор еще не в Map, создать запись
+        if (!adminDataMap.has(adminId)) {
+          const adminName = adminNamesCache.get(adminId) || `ID ${adminId}`;
+          adminDataMap.set(adminId, {
+            adminId,
+            adminName,
+            potentialClientIds: new Set(),
+            soldTransactions: [],
+          });
+        }
+
+        const adminData = adminDataMap.get(adminId)!;
+        
+        // ВАЖНО: Если клиент был в potential (пришел без абонемента),
+        // то это конверсия - добавляем и транзакцию, и клиента
+        if (adminData.potentialClientIds.has(clientId)) {
+          adminData.soldTransactions.push(transaction);
+        } else {
+          // Клиент НЕ был в potential этого администратора
+          // (возможно, запись создавал другой админ)
+          // Но продажа всё равно засчитывается этому администратору
+          // Добавляем клиента в potential (для корректного расчета конверсии)
+          adminData.potentialClientIds.add(clientId);
           adminData.soldTransactions.push(transaction);
         }
       }

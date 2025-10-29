@@ -91,29 +91,34 @@ The application follows a modular, component-based architecture with a clear sep
 - **Administrator Analytics**:
   - Track administrator effectiveness in selling subscriptions to walk-in clients
   - **Role Distinction (CRITICAL)**:
-    - `staff_id` = Service master (мастер) who performs treatments
-    - `created_user_id` = Administrator (администратор) who manages bookings, updates statuses, sells subscriptions
+    - `staff_id` = Service master (мастер эпиляции) who performs treatments/procedures
+    - `created_user_id` = Administrator who created/modified the booking record
+    - **`master_id`** = АДМИНИСТРАТОР who sold the subscription/product (the key field for analytics!)
     - YClients API: `position.title` field identifies role (e.g., "Администратор")
   - **Data Schema**:
-    - `bookings.createdUserId`: Tracks which admin managed the booking
+    - `bookings.createdUserId`: Tracks which admin created/modified the booking
+    - `goodsTransactions.masterId`: **CRITICAL FIELD** - tracks which administrator sold the item/subscription
+    - `goodsTransactions.staffId`: Service master (treatment provider)
     - `staff.position`: Contains role information (id, title)
-    - Admin analytics now groups by `createdUserId` instead of `staffId`
+    - **Admin analytics uses `masterId` from transactions** to determine who sold subscriptions
   - **Goods Transactions**: Automatically saved from `goods_transactions` field in YClients API
     - `goodId`: Nullable (manual goods may lack good_id)
+    - `masterId`: Administrator who sold this product/subscription (extracted from transaction.master_id)
     - `isSubscription`: True when `loyalty_abonement_id > 0`
     - `amount`: Negative for usage (-1), positive for purchase (>0)
-    - Linked to admins via `bookingId` → `booking.createdUserId` relationship
+    - Sales attribution: Uses `masterId` to track which admin sold subscriptions
   - **Metrics**:
-    - **Potential**: Clients managed by admin who came WITHOUT subscription (attendance=1, paymentType='cash', has createdUserId)
-    - **Sold**: Subscriptions purchased (isSubscription=true, amount>0) by admin's potential clients
+    - **Potential**: Clients who came WITHOUT subscription (attendance=1, paymentType='cash')
+    - **Sold**: Subscriptions purchased (isSubscription=true, amount>0) tracked by transaction.masterId
     - **Conversion Rate**: (sold / potential) × 100%
     - **Revenue**: Total from subscription sales (in rubles)
     - **Average Ticket**: Average subscription price
+    - **Key Logic**: Admin gets credit for sale via masterId, even if they didn't create the booking
   - **UI Features**:
     - Date range selector with presets (today, yesterday, this week, last week, this month, last month, custom)
     - Summary statistics cards
     - Ranking table by revenue with conversion rate badges
-    - Admin names extracted from `booking.fullData.created_user.name`
+    - Admin names cached from bookings, with fallback to "ID {adminId}"
 - **Date Range Analysis**:
   - Main dashboard supports flexible date range selection for analyzing bookings across different time periods
   - 6 quick presets + custom calendar range (dual-month view)

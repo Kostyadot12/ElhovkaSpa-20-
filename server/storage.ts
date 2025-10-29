@@ -71,10 +71,15 @@ function parseGoodsTransactions(bookingRecord: BookingRecord): InsertGoodsTransa
     const isSubscription = (transaction.loyalty_abonement_id && transaction.loyalty_abonement_id > 0) || false;
     const isCertificate = (transaction.loyalty_certificate_id && transaction.loyalty_certificate_id > 0) || false;
     
+    // Извлекаем master_id из транзакции (администратор, который продал товар)
+    const transactionData = transaction as any;
+    const masterId = transactionData.master_id || null;
+    
     transactions.push({
       transactionId: transaction.id,
       bookingId: bookingRecord.id,
       staffId: bookingRecord.staff_id,
+      masterId: masterId, // АДМИНИСТРАТОР, продавший товар
       createdUserId: bookingRecord.created_user_id || null,
       clientId: bookingRecord.client?.id || bookingRecord.clients?.[0]?.id || null,
       goodId: transaction.good_id || null,
@@ -346,6 +351,7 @@ export class DbStorage implements IStorage {
           set: {
             bookingId: sql`excluded.booking_id`,
             staffId: sql`excluded.staff_id`,
+            masterId: sql`excluded.master_id`,
             createdUserId: sql`excluded.created_user_id`,
             clientId: sql`excluded.client_id`,
             goodId: sql`excluded.good_id`,
