@@ -155,11 +155,18 @@ export async function registerRoutes(app: Express): Promise<Server> {
       console.error("Error in /api/stats:", error);
       res.status(502).json({
         totalBookings: 0,
-        confirmedBookings: 0,
+        waitingBookings: 0,
         attendedBookings: 0,
-        cancelledBookings: 0,
+        noShowBookings: 0,
+        confirmedBookings: 0,
         todayBookings: 0,
         thisWeekBookings: 0,
+        subscriptionBookings: 0,
+        cashBookings: 0,
+        mixedBookings: 0,
+        unpaidBookings: 0,
+        totalCashRevenue: 0,
+        totalUnpaidAmount: 0,
       });
     }
   });

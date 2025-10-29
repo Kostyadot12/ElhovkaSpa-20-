@@ -173,10 +173,10 @@ export function BookingFiltersComponent({ filters, onFiltersChange, staffList = 
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">Все статусы</SelectItem>
-                <SelectItem value="confirmed">Подтверждено</SelectItem>
-                <SelectItem value="attended">Посещено</SelectItem>
-                <SelectItem value="cancelled">Отменено</SelectItem>
-                <SelectItem value="pending">Ожидает</SelectItem>
+                <SelectItem value="waiting">Ожидание</SelectItem>
+                <SelectItem value="attended">Пришел</SelectItem>
+                <SelectItem value="no-show">Не пришел</SelectItem>
+                <SelectItem value="confirmed">Подтвердил</SelectItem>
               </SelectContent>
             </Select>
           </div>

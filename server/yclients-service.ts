@@ -463,9 +463,10 @@ export class YClientsService {
 
       const stats = {
         totalBookings: bookings.length,
-        confirmedBookings: 0,
+        waitingBookings: 0,
         attendedBookings: 0,
-        cancelledBookings: 0,
+        noShowBookings: 0,
+        confirmedBookings: 0,
         todayBookings: 0,
         thisWeekBookings: 0,
         subscriptionBookings: 0,
@@ -480,9 +481,10 @@ export class YClientsService {
         const status = getBookingStatus(booking);
         const paymentType = getPaymentType(booking);
         
-        if (status === 'confirmed') stats.confirmedBookings++;
+        if (status === 'waiting') stats.waitingBookings++;
         if (status === 'attended') stats.attendedBookings++;
-        if (status === 'cancelled') stats.cancelledBookings++;
+        if (status === 'no-show') stats.noShowBookings++;
+        if (status === 'confirmed') stats.confirmedBookings++;
         
         if (booking.datetime >= todayStart && booking.datetime < todayEnd) {
           stats.todayBookings++;
@@ -516,9 +518,10 @@ export class YClientsService {
       console.error("Error calculating stats:", error);
       return {
         totalBookings: 0,
-        confirmedBookings: 0,
+        waitingBookings: 0,
         attendedBookings: 0,
-        cancelledBookings: 0,
+        noShowBookings: 0,
+        confirmedBookings: 0,
         todayBookings: 0,
         thisWeekBookings: 0,
         subscriptionBookings: 0,

@@ -115,6 +115,17 @@ export interface Client {
   sex?: number;
 }
 
+// YClients Goods Transaction Data (from API)
+export interface GoodsTransactionData {
+  id: number;
+  good_id?: number | null;
+  title?: string;
+  cost?: number;
+  amount?: number;
+  loyalty_abonement_id?: number | null;
+  loyalty_certificate_id?: number | null;
+}
+
 // Complete Booking Record from YClients API
 export interface BookingRecord {
   id: number;
@@ -150,6 +161,8 @@ export interface BookingRecord {
   // Payment information (computed from services)
   payment_type?: string;
   payment_amount?: number;
+  // Goods transactions (purchases/subscription usage)
+  goods_transactions?: GoodsTransactionData[];
 }
 
 // API Response Types
@@ -165,9 +178,11 @@ export interface YClientsApiResponse<T> {
 // Dashboard Statistics
 export interface DashboardStats {
   totalBookings: number;
-  confirmedBookings: number;
-  attendedBookings: number;
-  cancelledBookings: number;
+  // YClients 4 статуса
+  waitingBookings: number; // attendance = -1
+  attendedBookings: number; // attendance = 1
+  noShowBookings: number; // attendance = 0
+  confirmedBookings: number; // attendance = 2
   todayBookings: number;
   thisWeekBookings: number;
   // Payment statistics
@@ -185,38 +200,37 @@ export interface BookingFilters {
   endDate?: string;
   staffId?: number;
   clientId?: number;
-  status?: 'all' | 'confirmed' | 'attended' | 'cancelled' | 'pending';
+  status?: 'all' | 'waiting' | 'attended' | 'no-show' | 'confirmed';
   paymentType?: 'all' | 'cash' | 'subscription' | 'mixed' | 'unpaid';
   page?: number;
   count?: number;
 }
 
 // Status Badge Types
-export type BookingStatus = 'confirmed' | 'attended' | 'cancelled' | 'pending' | 'no-show';
+// YClients имеет только 4 статуса записей:
+export type BookingStatus = 'waiting' | 'attended' | 'no-show' | 'confirmed';
 
 export function getBookingStatus(booking: BookingRecord): BookingStatus {
-  // YClients API visit_attendance values:
-  // 0 = Ожидание клиента (waiting)
-  // 1 = Клиент пришел (client came/attended)
-  // 2 = Клиент подтвердил (client confirmed)
-  // -1 = Отменено (cancelled)
+  // YClients API attendance/visit_attendance values:
+  // -1 = Ожидание (waiting)
+  // 0 = Не пришел (no-show)
+  // 1 = Пришел (attended)
+  // 2 = Подтвердил (confirmed)
   
-  if (booking.deleted) return 'cancelled';
-  if (booking.attendance === -1 || booking.visit_attendance === -1) return 'cancelled';
-  if (booking.attendance === 1 || booking.visit_attendance === 1) return 'attended';
-  // visit_attendance = 2 означает "клиент подтвердил" = confirmed
-  if (booking.attendance === 2 || booking.visit_attendance === 2) return 'confirmed';
-  if (booking.confirmed === 1) return 'confirmed';
-  return 'pending';
+  const att = booking.attendance ?? booking.visit_attendance ?? -1;
+  
+  if (att === 0) return 'no-show';
+  if (att === 1) return 'attended';
+  if (att === 2) return 'confirmed';
+  return 'waiting'; // -1 или любое другое значение
 }
 
 export function getBookingStatusLabel(status: BookingStatus): string {
   const labels: Record<BookingStatus, string> = {
-    confirmed: 'Подтверждено',
-    attended: 'Посещено',
-    cancelled: 'Отменено',
-    pending: 'Ожидает',
-    'no-show': 'Не пришел'
+    waiting: 'Ожидание',
+    attended: 'Пришел',
+    'no-show': 'Не пришел',
+    confirmed: 'Подтвердил'
   };
   return labels[status];
 }
@@ -225,8 +239,8 @@ export function getBookingStatusLabel(status: BookingStatus): string {
 export type PaymentType = 'subscription' | 'cash' | 'mixed' | 'unpaid';
 
 export function getPaymentType(booking: BookingRecord): PaymentType {
-  // YClients API visit_attendance values:
-  // 0 = waiting, 1 = attended, 2 = confirmed, -1 = cancelled
+  // YClients API attendance values:
+  // -1 = waiting, 0 = no-show, 1 = attended, 2 = confirmed
   
   // Тип оплаты определяется только по paid_full и services, не по attendance
   // Если paid_full = 0 - запись не оплачена (долг)

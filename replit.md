@@ -3,6 +3,8 @@
 ## Overview
 This is a full-stack JavaScript application designed to integrate with the YClients API. Its primary purpose is to display client bookings, allow filtering by various criteria, and provide detailed information for each booking. The project aims to offer a comprehensive dashboard for managing and analyzing booking data, including payment analysis (subscriptions vs. cash) and administrator effectiveness tracking. It is built for production, featuring robust caching, error handling, and a user-friendly interface.
 
+**Latest Update (Oct 29, 2025):** Corrected booking status system to match official YClients documentation - now using exactly 4 statuses instead of 5.
+
 ## User Preferences
 - I prefer simple language and clear explanations.
 - I like functional programming paradigms where appropriate.
@@ -44,12 +46,16 @@ The application follows a modular, component-based architecture with a clear sep
 - **Database**: PostgreSQL (Neon) for persistent storage, utilizing Drizzle ORM with batch upsert via `onConflictDoUpdate`. WebSocket for Neon connectivity.
 
 ### Feature Specifications
-- **Booking Statuses**: `confirmed`, `attended`, `cancelled`, `pending`, `no-show`.
+- **Booking Statuses** (4 статуса в YClients):
+  - `waiting` (Ожидание): attendance = -1
+  - `attended` (Пришел): attendance = 1
+  - `no-show` (Не пришел): attendance = 0
+  - `confirmed` (Подтвердил): attendance = 2
 - **YClients Attendance Values**:
-  - `0`: Ожидание клиента (waiting) → `confirmed` if confirmed=1, else `pending`
-  - `1`: Клиент пришел (client came) → `attended`
-  - `2`: Клиент подтвердил (client confirmed) → `confirmed`
-  - `-1`: Отменено (cancelled) → `cancelled`
+  - `-1`: Ожидание (waiting) - запись создана, клиент ждет
+  - `0`: Не пришел (no-show) - клиент не явился
+  - `1`: Пришел (attended) - клиент пришел на визит
+  - `2`: Подтвердил (confirmed) - клиент подтвердил запись
 - **Payment Types**: 
   - `cash`: paid_full = 1 AND all services have cost_to_pay > 0
   - `subscription`: paid_full = 1 AND all services have cost_to_pay = 0
