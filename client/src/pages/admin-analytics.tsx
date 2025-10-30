@@ -1,9 +1,9 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useMutation } from "@tanstack/react-query";
 import { StatCard } from "@/components/stat-card";
 import { StatsLoadingSkeleton } from "@/components/loading-skeleton";
 import { EmptyState } from "@/components/empty-state";
 import { AdminAnalyticsResponse } from "@shared/schema";
-import { Calendar as CalendarIcon, Users, TrendingUp, DollarSign, Percent } from "lucide-react";
+import { Calendar as CalendarIcon, Users, TrendingUp, DollarSign, Percent, Download, RefreshCw } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Calendar } from "@/components/ui/calendar";
@@ -13,6 +13,8 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Badge } from "@/components/ui/badge";
 import { format } from "date-fns";
 import { ru } from "date-fns/locale";
+import { queryClient } from "@/lib/queryClient";
+import { useToast } from "@/hooks/use-toast";
 
 // Helper: форматировать дату для API (YYYY-MM-DD)
 function formatDateForAPI(date: Date): string {
@@ -47,6 +49,7 @@ export default function AdminAnalytics() {
   const now = new Date();
   const [startDate, setStartDate] = useState<Date>(getWeekStart(now));
   const [endDate, setEndDate] = useState<Date>(getWeekEnd(now));
+  const { toast } = useToast();
 
   // Загрузить аналитику
   const startDateStr = formatDateForAPI(startDate);
@@ -54,6 +57,134 @@ export default function AdminAnalytics() {
   
   const { data: analytics, isLoading, error } = useQuery<AdminAnalyticsResponse>({
     queryKey: [`/api/admin-analytics?start_date=${startDateStr}&end_date=${endDateStr}`],
+  });
+
+  // Состояние для прогресса загрузки
+  const [loadProgress, setLoadProgress] = useState<{
+    loaded: number;
+    total: number;
+    percentage: number;
+  } | null>(null);
+
+  // Мутация для загрузки данных с API (с пагинацией и SSE для прогресса)
+  const loadFromApiMutation = useMutation({
+    mutationFn: async () => {
+      return new Promise((resolve, reject) => {
+        // Создаем fetch запрос с SSE
+        fetch('/api/bookings/load-range', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            start_date: startDateStr,
+            end_date: endDateStr,
+          }),
+        })
+          .then(response => {
+            if (!response.ok) {
+              throw new Error('Failed to start loading');
+            }
+
+            const reader = response.body?.getReader();
+            const decoder = new TextDecoder();
+
+            if (!reader) {
+              reject(new Error('No response body'));
+              return;
+            }
+
+            const processStream = async () => {
+              let buffer = '';
+              
+              try {
+                while (true) {
+                  const { done, value } = await reader.read();
+                  if (done) break;
+
+                  // Декодируем chunk с опцией stream для корректной обработки многобайтовых символов
+                  buffer += decoder.decode(value, { stream: true });
+                  
+                  // Обрабатываем только полные строки (заканчивающиеся на \n)
+                  let newlineIndex;
+                  while ((newlineIndex = buffer.indexOf('\n')) !== -1) {
+                    const line = buffer.slice(0, newlineIndex).trim();
+                    buffer = buffer.slice(newlineIndex + 1);
+
+                    if (line.startsWith('data: ')) {
+                      try {
+                        const data = JSON.parse(line.slice(6));
+
+                        if (data.type === 'progress') {
+                          // Обновляем прогресс
+                          setLoadProgress({
+                            loaded: data.loaded,
+                            total: data.total,
+                            percentage: data.percentage,
+                          });
+                        } else if (data.type === 'complete') {
+                          // Загрузка завершена
+                          setLoadProgress(null);
+                          resolve(data);
+                          return;
+                        } else if (data.type === 'error') {
+                          setLoadProgress(null);
+                          reject(new Error(data.message));
+                          return;
+                        }
+                      } catch (parseError) {
+                        // Игнорируем ошибки парсинга отдельных строк
+                        console.warn('Failed to parse SSE line:', line, parseError);
+                      }
+                    }
+                  }
+                }
+                
+                // Обрабатываем оставшиеся данные в буфере после завершения stream
+                if (buffer.trim()) {
+                  const line = buffer.trim();
+                  if (line.startsWith('data: ')) {
+                    try {
+                      const data = JSON.parse(line.slice(6));
+                      if (data.type === 'complete') {
+                        setLoadProgress(null);
+                        resolve(data);
+                      }
+                    } catch (parseError) {
+                      console.warn('Failed to parse final SSE line:', line, parseError);
+                    }
+                  }
+                }
+              } catch (error) {
+                setLoadProgress(null);
+                reject(error);
+              }
+            };
+
+            processStream();
+          })
+          .catch(reject);
+      });
+    },
+    onSuccess: (data: any) => {
+      toast({
+        title: "Данные загружены",
+        description: `Загружено ${data.totalBookings} записей за ${data.pagesLoaded} запросов к API`,
+      });
+      // Инвалидируем кэш для обновления данных
+      queryClient.invalidateQueries({ 
+        predicate: (query) => 
+          typeof query.queryKey[0] === 'string' && 
+          (query.queryKey[0].startsWith('/api/bookings') || query.queryKey[0].startsWith('/api/admin-analytics'))
+      });
+    },
+    onError: (error: Error) => {
+      toast({
+        variant: "destructive",
+        title: "Ошибка загрузки",
+        description: error.message || "Не удалось загрузить данные с API",
+      });
+    },
   });
 
   // Preset кнопки для быстрого выбора периода
@@ -169,6 +300,30 @@ export default function AdminAnalytics() {
             Этот месяц
           </Button>
         </div>
+
+        {/* Load from API Button */}
+        <Button
+          variant="default"
+          size="sm"
+          onClick={() => loadFromApiMutation.mutate()}
+          disabled={loadFromApiMutation.isPending}
+          data-testid="button-load-from-api"
+        >
+          {loadFromApiMutation.isPending ? (
+            <>
+              <RefreshCw className="mr-2 h-4 w-4 animate-spin" />
+              {loadProgress 
+                ? `Загружено ${loadProgress.loaded} из ${loadProgress.total} (${loadProgress.percentage}%)`
+                : "Загрузка..."
+              }
+            </>
+          ) : (
+            <>
+              <Download className="mr-2 h-4 w-4" />
+              Загрузить с API
+            </>
+          )}
+        </Button>
       </div>
 
       {/* Loading State */}

@@ -3,9 +3,17 @@
 ## Overview
 This is a full-stack JavaScript application designed to integrate with the YClients API. Its primary purpose is to display client bookings, allow filtering by various criteria, and provide detailed information for each booking. The project aims to offer a comprehensive dashboard for managing and analyzing booking data, including payment analysis (subscriptions vs. cash) and administrator effectiveness tracking. It is built for production, featuring robust caching, error handling, and a user-friendly interface.
 
-**Latest Update (Oct 29, 2025):** 
+**Latest Update (Oct 30, 2025):** 
+- **CRITICAL FIX**: Implemented `masterId` field in GoodsTransaction schema - tracks which administrator sold subscription/product
+- Fixed admin analytics to use `masterId` instead of `staffId` for correct sales attribution
+- All administrator sales now counted, even when admin didn't create the booking record
+- Added "Загрузить с API" button to Admin Analytics page with SSE progress indicator
+- Cache invalidation updated to refresh both bookings and admin-analytics queries
+- Database cleared and tested with new masterId-based analytics logic
+
+**Previous Updates (Oct 29, 2025):** 
 - **Progress Indicator**: Real-time SSE streaming shows "Загружено X из Y (Z%)" during API loading
-- Added "Загрузить с API" button for manual data loading with full pagination support
+- Added "Загрузить с API" button on Dashboard for manual data loading with full pagination support
 - Separated data viewing (from cache/DB) from data loading (API requests with pagination)
 - Date range selector now loads from cache immediately, manual API loading on demand
 - Implemented POST /api/bookings/load-range endpoint with automatic pagination (300 records/page)
