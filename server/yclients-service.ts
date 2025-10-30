@@ -840,68 +840,65 @@ export class YClientsService {
         onProgress({ loaded: totalBookings, total: estimatedTotal, percentage, currentPage: page });
       }
 
-      // Если первая страница содержит все данные - возвращаемся
-      if (firstBookings.length < pageSize) {
-        console.log(`[YClients Load Range] All data loaded on first page`);
-        return {
-          pagesLoaded: page,
-          totalBookings,
-          dateRange: { startDate, endDate },
-        };
-      }
-
-      page++;
-
-      // Загружаем оставшиеся страницы
-      while (true) {
-        console.log(`[YClients Load Range] Loading page ${page}...`);
-
-        // Небольшая задержка между запросами для rate limiting
-        await new Promise(resolve => setTimeout(resolve, 500));
-
-        const params = {
-          start_date: startDate,
-          end_date: endDate,
-          page,
-          count: pageSize,
-        };
-
-        const response = await this.client.get<YClientsApiResponse<BookingRecord[]>>(
-          `/records/${this.companyId}`,
-          { 
-            params,
-            headers: this.getAuthHeaders()
-          }
-        );
-
-        if (!response.data.success || !response.data.data || response.data.data.length === 0) {
-          console.log(`[YClients Load Range] Page ${page} returned no data, stopping`);
-          break;
-        }
-
-        const bookings = response.data.data;
-        console.log(`[YClients Load Range] Page ${page} loaded ${bookings.length} bookings`);
-
-        // Нормализуем данные (конвертируем строковые даты в timestamps)
-        const normalizedBookings = bookings.map(b => this.normalizeBookingRecord(b));
-
-        // Сохраняем в БД
-        await storage.upsertBookings(normalizedBookings);
-        totalBookings += bookings.length;
-
-        // Отправляем прогресс
-        if (onProgress) {
-          const percentage = estimatedTotal > 0 ? Math.round((totalBookings / estimatedTotal) * 100) : 100;
-          onProgress({ loaded: totalBookings, total: estimatedTotal, percentage, currentPage: page });
-        }
-
-        // Если получили меньше чем запрашивали - это последняя страница
-        if (bookings.length < pageSize) {
-          console.log(`[YClients Load Range] Page ${page} returned ${bookings.length} < ${pageSize}, last page reached`);
-          break;
-        }
-
+      // Если первая страница содержит все данные - не загружаем остальные страницы
+      const allDataOnFirstPage = firstBookings.length < pageSize;
+      
+      if (!allDataOnFirstPage) {
         page++;
+
+        // Загружаем оставшиеся страницы
+        while (true) {
+          console.log(`[YClients Load Range] Loading page ${page}...`);
+
+          // Небольшая задержка между запросами для rate limiting
+          await new Promise(resolve => setTimeout(resolve, 500));
+
+          const params = {
+            start_date: startDate,
+            end_date: endDate,
+            page,
+            count: pageSize,
+          };
+
+          const response = await this.client.get<YClientsApiResponse<BookingRecord[]>>(
+            `/records/${this.companyId}`,
+            { 
+              params,
+              headers: this.getAuthHeaders()
+            }
+          );
+
+          if (!response.data.success || !response.data.data || response.data.data.length === 0) {
+            console.log(`[YClients Load Range] Page ${page} returned no data, stopping`);
+            break;
+          }
+
+          const bookings = response.data.data;
+          console.log(`[YClients Load Range] Page ${page} loaded ${bookings.length} bookings`);
+
+          // Нормализуем данные (конвертируем строковые даты в timestamps)
+          const normalizedBookings = bookings.map(b => this.normalizeBookingRecord(b));
+
+          // Сохраняем в БД
+          await storage.upsertBookings(normalizedBookings);
+          totalBookings += bookings.length;
+
+          // Отправляем прогресс
+          if (onProgress) {
+            const percentage = estimatedTotal > 0 ? Math.round((totalBookings / estimatedTotal) * 100) : 100;
+            onProgress({ loaded: totalBookings, total: estimatedTotal, percentage, currentPage: page });
+          }
+
+          // Если получили меньше чем запрашивали - это последняя страница
+          if (bookings.length < pageSize) {
+            console.log(`[YClients Load Range] Page ${page} returned ${bookings.length} < ${pageSize}, last page reached`);
+            break;
+          }
+
+          page++;
+        }
+      } else {
+        console.log(`[YClients Load Range] All data loaded on first page`);
       }
 
       console.log(`[YClients Load Range] Completed! Loaded ${page} pages, ${totalBookings} total bookings for ${startDate} to ${endDate}`);
