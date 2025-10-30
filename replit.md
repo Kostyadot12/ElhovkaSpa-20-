@@ -4,10 +4,12 @@
 This is a full-stack JavaScript application designed to integrate with the YClients API. Its primary purpose is to display client bookings, allow filtering by various criteria, and provide detailed information for each booking. The project aims to offer a comprehensive dashboard for managing and analyzing booking data, including payment analysis (subscriptions vs. cash) and administrator effectiveness tracking. It is built for production, featuring robust caching, error handling, and a user-friendly interface.
 
 **Latest Update (Oct 30, 2025):** 
-- **AUTOMATIC GOODS LOADING**: Implemented товарные операции (storage_operations) integration
-  - Automatic loading: When loading bookings via "Загрузить с API", storage_operations are loaded automatically for the same period
-  - New API method: `getStorageOperations()` fetches from `/storage_operations/{companyId}` with pagination
-  - Conversion: Storage operations converted to goods_transactions and saved to DB
+- **AUTOMATIC GOODS LOADING**: Implemented товарные операции (goods_transactions) integration
+  - **CRITICAL FIX**: Discovered `/storage_operations` endpoint does NOT exist in YClients API
+  - **CORRECT SOLUTION**: Extract `goods_transactions` array from booking records (embedded in `/records` endpoint response)
+  - Automatic extraction: When loading bookings via "Загрузить с API", goods_transactions are extracted from the same data
+  - New method: `extractAndSaveGoodsTransactions()` processes embedded transactions from bookings
+  - Conversion: Goods transactions extracted and saved to DB with correct masterId tracking
   - New page: "Продажи товаров" (Sales) shows all goods transactions with statistics
   - Endpoint: `GET /api/goods-transactions?start_date=YYYY-MM-DD&end_date=YYYY-MM-DD` for retrieving sales data
 - **CRITICAL STATUS FIX**: Fixed booking status logic for past dates
@@ -124,7 +126,10 @@ The application follows a modular, component-based architecture with a clear sep
     - `goodsTransactions.staffId`: Service master (treatment provider)
     - `staff.position`: Contains role information (id, title)
     - **Admin analytics uses `masterId` from transactions** to determine who sold subscriptions
-  - **Goods Transactions**: Automatically saved from `goods_transactions` field in YClients API
+  - **Goods Transactions**: Automatically extracted from `goods_transactions` field embedded in booking records
+    - **Data Source**: `/records` endpoint returns `goods_transactions` array for each booking
+    - **No separate endpoint**: YClients API does NOT have `/storage_operations` endpoint
+    - **Automatic Extraction**: `extractAndSaveGoodsTransactions()` method processes embedded transactions
     - `goodId`: Nullable (manual goods may lack good_id)
     - `masterId`: Administrator who sold this product/subscription (extracted from transaction.master_id)
     - `isSubscription`: True when `loyalty_abonement_id > 0`

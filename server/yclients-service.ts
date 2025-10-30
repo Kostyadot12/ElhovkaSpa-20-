@@ -1,5 +1,5 @@
 import axios, { AxiosInstance } from "axios";
-import { BookingRecord, YClientsApiResponse, Staff, Service, BookingFilters, getBookingStatus, getPaymentType, calculatePaymentAmount, DashboardStats, StorageOperation } from "@shared/schema";
+import { BookingRecord, YClientsApiResponse, Staff, Service, BookingFilters, getBookingStatus, getPaymentType, calculatePaymentAmount, DashboardStats } from "@shared/schema";
 import { storage } from "./storage";
 
 const YCLIENTS_API_BASE = "https://api.yclients.com/api/v1";
@@ -448,50 +448,52 @@ export class YClientsService {
     }
   }
 
-  // Загрузить товарные операции (storage operations) за период
-  async getStorageOperations(filters: {
-    startDate: string; // YYYY-MM-DD
-    endDate: string; // YYYY-MM-DD
-    page?: number;
-    count?: number;
-  }): Promise<YClientsApiResponse<StorageOperation[]>> {
+  // Извлечь goods_transactions из массива bookings и сохранить в БД
+  private async extractAndSaveGoodsTransactions(bookings: any[]): Promise<void> {
     try {
-      // Ждем получения User Token если еще не готов
-      if (!this.userToken) {
-        console.log("[YClients] Waiting for User Token initialization...");
-        await new Promise(resolve => setTimeout(resolve, 2000));
+      const transactions: any[] = [];
+      
+      for (const booking of bookings) {
+        // Проверяем наличие goods_transactions в записи
+        if (!booking.goods_transactions || !Array.isArray(booking.goods_transactions) || booking.goods_transactions.length === 0) {
+          continue;
+        }
+
+        // Извлекаем каждую транзакцию
+        for (const transaction of booking.goods_transactions) {
+          const isSubscription = (transaction.loyalty_abonement_id && transaction.loyalty_abonement_id > 0) || false;
+          
+          // Конвертируем в формат для БД
+          transactions.push({
+            id: transaction.id || 0,
+            recordId: booking.id,
+            bookingId: booking.id,
+            companyId: parseInt(this.companyId),
+            goodId: transaction.good_id || null,
+            masterId: transaction.master_id || null, // КРИТИЧНО: администратор который продал товар
+            staffId: transaction.staff_id || null,
+            amount: transaction.amount || 0,
+            cost: transaction.cost || 0,
+            discount: transaction.discount || 0,
+            isSubscription,
+            loyaltyAbonementId: transaction.loyalty_abonement_id || null,
+            loyaltyCertificateId: transaction.loyalty_certificate_id || null,
+            operationUnitType: transaction.operation_unit_type || 0,
+            createDate: transaction.create_date ? new Date(transaction.create_date).getTime() / 1000 : Math.floor(Date.now() / 1000),
+          });
+        }
       }
 
-      const params: any = {
-        start_date: filters.startDate,
-        end_date: filters.endDate,
-        page: filters.page || 1,
-        count: filters.count || 300,
-      };
-
-      console.log(`[YClients] Loading storage operations: ${filters.startDate} to ${filters.endDate}, page ${params.page}`);
-
-      const response = await this.client.get<YClientsApiResponse<StorageOperation[]>>(
-        `/storage_operations/${this.companyId}`,
-        { 
-          params,
-          headers: this.getAuthHeaders()
-        }
-      );
-
-      console.log(`[YClients] Loaded ${response.data.data?.length || 0} storage operations`);
-      return response.data;
-    } catch (error: any) {
-      console.error("Error fetching storage operations from YClients:", error?.response?.data || error.message);
-      // Не бросаем ошибку - просто возвращаем пустой результат
-      return {
-        success: false,
-        data: [],
-        meta: {
-          total_count: 0,
-          message: error?.response?.data?.meta?.message || "Failed to fetch storage operations",
-        },
-      };
+      if (transactions.length > 0) {
+        console.log(`[Goods Extract] Found ${transactions.length} goods transactions in ${bookings.length} bookings`);
+        await storage.upsertGoodsTransactions(transactions);
+        console.log(`[Goods Extract] Saved ${transactions.length} goods transactions to DB`);
+      } else {
+        console.log(`[Goods Extract] No goods transactions found in ${bookings.length} bookings`);
+      }
+    } catch (error) {
+      console.error("[Goods Extract] Error extracting goods transactions:", error);
+      // Не прерываем выполнение - товары опциональны
     }
   }
 
@@ -903,13 +905,22 @@ export class YClientsService {
 
       console.log(`[YClients Load Range] Completed! Loaded ${page} pages, ${totalBookings} total bookings for ${startDate} to ${endDate}`);
 
-      // АВТОМАТИЧЕСКАЯ ЗАГРУЗКА ТОВАРНЫХ ОПЕРАЦИЙ за тот же период
-      console.log(`[YClients Load Range] Starting storage operations load for same period...`);
+      // АВТОМАТИЧЕСКОЕ ИЗВЛЕЧЕНИЕ ТОВАРНЫХ ТРАНЗАКЦИЙ из загруженных bookings
+      console.log(`[YClients Load Range] Extracting goods transactions from loaded bookings...`);
       try {
-        await this.loadStorageOperationsForRange(startDate, endDate);
-        console.log(`[YClients Load Range] Storage operations loaded successfully`);
-      } catch (storageError) {
-        console.error(`[YClients Load Range] Failed to load storage operations:`, storageError);
+        // Получаем все bookings за период из БД (они только что сохранены)
+        const { startTimestamp, endTimestamp } = getDateRange(startDate);
+        const dbBookings = await storage.getBookings({
+          startDate: startTimestamp,
+          endDate: endTimestamp,
+        });
+        
+        // Извлекаем fullData и передаем в метод извлечения
+        const bookingsData = dbBookings.map(b => b.fullData);
+        await this.extractAndSaveGoodsTransactions(bookingsData);
+        console.log(`[YClients Load Range] Goods transactions extracted successfully`);
+      } catch (goodsError) {
+        console.error(`[YClients Load Range] Failed to extract goods transactions:`, goodsError);
         // Не прерываем выполнение - товары опциональны
       }
 
@@ -924,118 +935,6 @@ export class YClientsService {
     }
   }
 
-  // Загрузить все товарные операции за диапазон дат с пагинацией
-  private async loadStorageOperationsForRange(
-    startDate: string, 
-    endDate: string
-  ): Promise<void> {
-    try {
-      let page = 1;
-      let totalOperations = 0;
-      const pageSize = 300;
-
-      console.log(`[YClients Storage] Loading operations for ${startDate} to ${endDate}`);
-
-      // Загружаем первую страницу
-      const firstResponse = await this.getStorageOperations({
-        startDate,
-        endDate,
-        page: 1,
-        count: pageSize,
-      });
-
-      if (!firstResponse.success || !firstResponse.data || firstResponse.data.length === 0) {
-        console.log(`[YClients Storage] No operations found for this period`);
-        return;
-      }
-
-      // Конвертируем и сохраняем первую страницу
-      const firstTransactions = this.convertStorageOperationsToTransactions(firstResponse.data);
-      if (firstTransactions.length > 0) {
-        await storage.upsertGoodsTransactions(firstTransactions);
-        totalOperations += firstTransactions.length;
-        console.log(`[YClients Storage] Page 1: saved ${firstTransactions.length} transactions`);
-      }
-
-      // Если все данные на первой странице - выходим
-      if (firstResponse.data.length < pageSize) {
-        console.log(`[YClients Storage] All operations loaded. Total: ${totalOperations}`);
-        return;
-      }
-
-      // Загружаем остальные страницы
-      page = 2;
-      while (true) {
-        await new Promise(resolve => setTimeout(resolve, 500)); // Rate limiting
-
-        const response = await this.getStorageOperations({
-          startDate,
-          endDate,
-          page,
-          count: pageSize,
-        });
-
-        if (!response.success || !response.data || response.data.length === 0) {
-          break;
-        }
-
-        const transactions = this.convertStorageOperationsToTransactions(response.data);
-        if (transactions.length > 0) {
-          await storage.upsertGoodsTransactions(transactions);
-          totalOperations += transactions.length;
-          console.log(`[YClients Storage] Page ${page}: saved ${transactions.length} transactions`);
-        }
-
-        if (response.data.length < pageSize) {
-          break; // Последняя страница
-        }
-
-        page++;
-      }
-
-      console.log(`[YClients Storage] Completed! Total ${totalOperations} transactions saved`);
-    } catch (error) {
-      console.error("[YClients Storage] Error loading operations:", error);
-      throw error;
-    }
-  }
-
-  // Конвертировать StorageOperations в GoodsTransactions для сохранения в БД
-  private convertStorageOperationsToTransactions(operations: StorageOperation[]): any[] {
-    const transactions: any[] = [];
-
-    for (const operation of operations) {
-      // Для каждого товара в операции создаем транзакцию
-      for (const item of operation.items || []) {
-        const isSubscription = (item.loyalty_abonement_id && item.loyalty_abonement_id > 0) || false;
-        const isCertificate = (item.loyalty_certificate_id && item.loyalty_certificate_id > 0) || false;
-
-        // Парсим дату операции в timestamp
-        const dateTimestamp = Math.floor(new Date(operation.create_date).getTime() / 1000);
-
-        transactions.push({
-          transactionId: item.id,
-          bookingId: operation.record_id || 0, // Может быть null для прямых продаж
-          staffId: 0, // У storage operations нет staff_id
-          masterId: operation.master_id || null, // Администратор, выполнивший операцию
-          createdUserId: operation.master_id || null,
-          clientId: operation.client_id || null,
-          goodId: item.good_id || null,
-          title: item.good_title || "Неизвестный товар",
-          cost: item.cost || 0,
-          amount: item.amount || 0,
-          isSubscription,
-          isCertificate,
-          loyaltyAbonementId: item.loyalty_abonement_id || 0,
-          loyaltyCertificateId: item.loyalty_certificate_id || 0,
-          date: dateTimestamp,
-          fullData: operation, // Сохраняем всю операцию
-        });
-      }
-    }
-
-    return transactions;
-  }
 }
 
 export const yclientsService = new YClientsService();
