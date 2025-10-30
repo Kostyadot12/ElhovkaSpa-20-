@@ -358,16 +358,16 @@ export default function Dashboard() {
             <h2 className="text-lg font-semibold mb-3">Выручка</h2>
             <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-4">
               <StatCard
-                title="Наличные/карта (руб)"
-                value={Math.round(dateStats.totalCashRevenue).toLocaleString('ru-RU')}
-                icon={CreditCard}
-                testId="stat-cash-revenue"
-              />
-              <StatCard
                 title="По абонементам (руб)"
                 value={Math.round(dateStats.totalSubscriptionRevenue).toLocaleString('ru-RU')}
                 icon={Ticket}
                 testId="stat-subscription-revenue"
+              />
+              <StatCard
+                title="Наличные/карта (руб)"
+                value={Math.round(dateStats.totalCashRevenue).toLocaleString('ru-RU')}
+                icon={CreditCard}
+                testId="stat-cash-revenue"
               />
               <StatCard
                 title="Общая выручка (руб)"
