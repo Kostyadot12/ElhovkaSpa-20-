@@ -4,6 +4,11 @@
 This is a full-stack JavaScript application designed to integrate with the YClients API. Its primary purpose is to display client bookings, allow filtering by various criteria, and provide detailed information for each booking. The project aims to offer a comprehensive dashboard for managing and analyzing booking data, including payment analysis (subscriptions vs. cash) and administrator effectiveness tracking. It is built for production, featuring robust caching, error handling, and a user-friendly interface.
 
 **Latest Update (Oct 30, 2025):** 
+- **YClients CRM Direct Links**: Added button to open specific booking in YClients CRM
+  - Correct URL format: `https://yclients.com/timetable/{companyId}#main_date={date}&open_modal_by_record_id={recordId}`
+  - Button positioned in first column (left of status badge) for easy access
+  - Opens in new tab without triggering detail modal
+- **UI Consistency**: Reordered revenue statistics - subscriptions now first, then cash/card
 - **CRITICAL FIX**: Implemented `masterId` field in GoodsTransaction schema - tracks which administrator sold subscription/product
 - Fixed admin analytics to use `masterId` instead of `staffId` for correct sales attribution
 - All administrator sales now counted, even when admin didn't create the booking record

@@ -31,10 +31,11 @@ export function BookingsTable({ bookings, onViewDetails, companyId }: BookingsTa
   }
 
   // Функция для открытия записи в YClients CRM
-  const openInYClients = (recordId: number, e: React.MouseEvent) => {
+  const openInYClients = (recordId: number, bookingDate: Date, e: React.MouseEvent) => {
     e.stopPropagation(); // Не открывать модал деталей
     if (!companyId) return;
-    const url = `https://yclients.com/timetable/${companyId}#record=${recordId}`;
+    const date = format(bookingDate, 'yyyy-MM-dd');
+    const url = `https://yclients.com/timetable/${companyId}#main_date=${date}&open_modal_by_record_id=${recordId}`;
     window.open(url, '_blank', 'noopener,noreferrer');
   };
 
@@ -50,9 +51,6 @@ export function BookingsTable({ bookings, onViewDetails, companyId }: BookingsTa
               <TableHead className="font-semibold text-xs uppercase tracking-wider">Время</TableHead>
               <TableHead className="font-semibold text-xs uppercase tracking-wider">Сотрудник</TableHead>
               <TableHead className="font-semibold text-xs uppercase tracking-wider">Услуги</TableHead>
-              {companyId && (
-                <TableHead className="font-semibold text-xs uppercase tracking-wider w-20"></TableHead>
-              )}
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -93,7 +91,21 @@ export function BookingsTable({ bookings, onViewDetails, companyId }: BookingsTa
                   data-testid={`row-booking-${booking.id}`}
                 >
                   <TableCell>
-                    <BookingStatusBadge status={status} />
+                    <div className="flex items-center gap-2">
+                      {companyId && (
+                        <Button
+                          size="icon"
+                          variant="ghost"
+                          onClick={(e) => openInYClients(booking.id, bookingDate, e)}
+                          className="h-7 w-7 shrink-0"
+                          data-testid={`button-open-crm-${booking.id}`}
+                          aria-label="Открыть в YClients CRM"
+                        >
+                          <ExternalLink className="h-3.5 w-3.5" />
+                        </Button>
+                      )}
+                      <BookingStatusBadge status={status} />
+                    </div>
                   </TableCell>
                   <TableCell>
                     <div className="flex items-center gap-3 min-w-0">
@@ -148,20 +160,6 @@ export function BookingsTable({ bookings, onViewDetails, companyId }: BookingsTa
                       )}
                     </div>
                   </TableCell>
-                  {companyId && (
-                    <TableCell className="text-center">
-                      <Button
-                        size="icon"
-                        variant="ghost"
-                        onClick={(e) => openInYClients(booking.id, e)}
-                        className="h-7 w-7"
-                        data-testid={`button-open-crm-${booking.id}`}
-                        aria-label="Открыть в YClients CRM"
-                      >
-                        <ExternalLink className="h-3.5 w-3.5" />
-                      </Button>
-                    </TableCell>
-                  )}
                 </TableRow>
               );
             })}
