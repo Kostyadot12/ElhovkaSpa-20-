@@ -47,6 +47,12 @@ export default function Dashboard() {
   const [selectedBooking, setSelectedBooking] = useState<BookingRecord | null>(null);
   const { toast } = useToast();
 
+  // Получить публичную конфигурацию (COMPANY_ID)
+  const { data: configResponse } = useQuery<YClientsApiResponse<{ companyId: string | null }>>({
+    queryKey: ['/api/config'],
+  });
+  const companyId = configResponse?.data?.companyId || undefined;
+
   // Получить записи из кэша (БД) за выбранный диапазон дат
   const { startDate, endDate } = getDateRangeTimestamps(dateRange);
   const { data: bookingsResponse, isLoading: bookingsLoading } = useQuery<YClientsApiResponse<BookingRecord[]>>({
@@ -423,6 +429,7 @@ export default function Dashboard() {
           <BookingsTable
             bookings={bookings}
             onViewDetails={setSelectedBooking}
+            companyId={companyId}
           />
         ) : (
           <EmptyState

@@ -26,6 +26,16 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // Apply general rate limiter to all API routes
   app.use("/api", generalLimiter);
   
+  // Получить публичную конфигурацию
+  app.get("/api/config", async (req, res) => {
+    res.json({
+      success: true,
+      data: {
+        companyId: process.env.YCLIENTS_COMPANY_ID || null,
+      },
+    });
+  });
+  
   // Загрузить записи за диапазон дат с API (с пагинацией) - SSE для прогресса
   app.post("/api/bookings/load-range", costlyLimiter, async (req, res) => {
     try {

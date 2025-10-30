@@ -7,18 +7,21 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { Button } from "@/components/ui/button";
 import { BookingStatusBadge } from "./booking-status-badge";
 import { BookingRecord, getBookingStatus } from "@shared/schema";
 import { format } from "date-fns";
 import { ru } from "date-fns/locale";
 import { cn, maskPhone } from "@/lib/utils";
+import { ExternalLink } from "lucide-react";
 
 interface BookingsTableProps {
   bookings: BookingRecord[];
   onViewDetails?: (booking: BookingRecord) => void;
+  companyId?: string;
 }
 
-export function BookingsTable({ bookings, onViewDetails }: BookingsTableProps) {
+export function BookingsTable({ bookings, onViewDetails, companyId }: BookingsTableProps) {
   if (bookings.length === 0) {
     return (
       <div className="border rounded-lg p-12 text-center">
@@ -26,6 +29,14 @@ export function BookingsTable({ bookings, onViewDetails }: BookingsTableProps) {
       </div>
     );
   }
+
+  // Функция для открытия записи в YClients CRM
+  const openInYClients = (recordId: number, e: React.MouseEvent) => {
+    e.stopPropagation(); // Не открывать модал деталей
+    if (!companyId) return;
+    const url = `https://yclients.com/timetable/${companyId}#record=${recordId}`;
+    window.open(url, '_blank', 'noopener,noreferrer');
+  };
 
   return (
     <div className="border rounded-lg overflow-hidden">
@@ -39,6 +50,9 @@ export function BookingsTable({ bookings, onViewDetails }: BookingsTableProps) {
               <TableHead className="font-semibold text-xs uppercase tracking-wider">Время</TableHead>
               <TableHead className="font-semibold text-xs uppercase tracking-wider">Сотрудник</TableHead>
               <TableHead className="font-semibold text-xs uppercase tracking-wider">Услуги</TableHead>
+              {companyId && (
+                <TableHead className="font-semibold text-xs uppercase tracking-wider w-20"></TableHead>
+              )}
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -134,6 +148,20 @@ export function BookingsTable({ bookings, onViewDetails }: BookingsTableProps) {
                       )}
                     </div>
                   </TableCell>
+                  {companyId && (
+                    <TableCell className="text-center">
+                      <Button
+                        size="icon"
+                        variant="ghost"
+                        onClick={(e) => openInYClients(booking.id, e)}
+                        className="h-7 w-7"
+                        data-testid={`button-open-crm-${booking.id}`}
+                        aria-label="Открыть в YClients CRM"
+                      >
+                        <ExternalLink className="h-3.5 w-3.5" />
+                      </Button>
+                    </TableCell>
+                  )}
                 </TableRow>
               );
             })}
