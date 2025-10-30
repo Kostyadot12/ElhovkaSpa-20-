@@ -5,7 +5,7 @@ import { EmptyState } from "@/components/empty-state";
 import { BookingsTable } from "@/components/bookings-table";
 import { BookingDetailDialog } from "@/components/booking-detail-dialog";
 import { DateRangeSelector } from "@/components/date-range-selector";
-import { DashboardStats, BookingRecord, YClientsApiResponse } from "@shared/schema";
+import { DashboardStats, BookingRecord, YClientsApiResponse, getBookingStatus } from "@shared/schema";
 import { Calendar as CalendarIcon, CheckCircle2, Users, CalendarX, Download, RefreshCw, CreditCard, Ticket, DollarSign, AlertCircle, UserX } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -199,13 +199,13 @@ export default function Dashboard() {
   };
 
   // Вычислить статистику за выбранную дату из загруженных записей
-  // YClients attendance: -1=Ожидание, 0=Не пришел, 1=Пришел, 2=Подтвердил
+  // Используем getBookingStatus() для правильного определения статусов
   const dateStats = {
     totalBookings: bookings.length,
-    waitingBookings: bookings.filter(b => b.attendance === -1).length,
-    attendedBookings: bookings.filter(b => b.attendance === 1).length,
-    noShowBookings: bookings.filter(b => b.attendance === 0).length,
-    confirmedBookings: bookings.filter(b => b.attendance === 2).length,
+    waitingBookings: bookings.filter(b => getBookingStatus(b) === 'waiting').length,
+    attendedBookings: bookings.filter(b => getBookingStatus(b) === 'attended').length,
+    noShowBookings: bookings.filter(b => getBookingStatus(b) === 'no-show').length,
+    confirmedBookings: bookings.filter(b => getBookingStatus(b) === 'confirmed').length,
     // Payment statistics
     subscriptionBookings: bookings.filter(b => b.payment_type === 'subscription').length,
     cashBookings: bookings.filter(b => b.payment_type === 'cash').length,
@@ -230,8 +230,8 @@ export default function Dashboard() {
   // Вычислить общую выручку
   dateStats.totalRevenue = dateStats.totalCashRevenue + dateStats.totalSubscriptionRevenue;
 
-  // Статистика посещаемости (только для пришедших клиентов, attendance = 1)
-  const attendedBookings = bookings.filter(b => b.attendance === 1);
+  // Статистика посещаемости (только для пришедших клиентов)
+  const attendedBookings = bookings.filter(b => getBookingStatus(b) === 'attended');
   const attendedWithSubscription = attendedBookings.filter(b => b.payment_type === 'subscription').length;
   const attendedWithCash = attendedBookings.filter(b => b.payment_type === 'cash' || b.payment_type === 'mixed').length;
   const attendedTotal = attendedBookings.length;

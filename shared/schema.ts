@@ -233,7 +233,19 @@ export function getBookingStatus(booking: BookingRecord): BookingStatus {
   if (att === 0) return 'no-show';
   if (att === 1) return 'attended';
   if (att === 2) return 'confirmed';
-  return 'waiting'; // -1 или любое другое значение
+  
+  // Если статус "Ожидание" (-1), но дата записи уже прошла - клиент не пришел
+  if (att === -1) {
+    const bookingTime = booking.datetime * 1000; // Convert to milliseconds
+    const now = Date.now();
+    
+    // Если запись была в прошлом (более часа назад для точности) - это "Не пришел"
+    if (bookingTime < now - 60 * 60 * 1000) {
+      return 'no-show';
+    }
+  }
+  
+  return 'waiting'; // -1 для будущих записей или любое другое значение
 }
 
 export function getBookingStatusLabel(status: BookingStatus): string {

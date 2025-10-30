@@ -4,6 +4,10 @@
 This is a full-stack JavaScript application designed to integrate with the YClients API. Its primary purpose is to display client bookings, allow filtering by various criteria, and provide detailed information for each booking. The project aims to offer a comprehensive dashboard for managing and analyzing booking data, including payment analysis (subscriptions vs. cash) and administrator effectiveness tracking. It is built for production, featuring robust caching, error handling, and a user-friendly interface.
 
 **Latest Update (Oct 30, 2025):** 
+- **CRITICAL STATUS FIX**: Fixed booking status logic for past dates
+  - Records with attendance=-1 (waiting) for past dates now correctly show as "Не пришел" (no-show)
+  - Logic: If booking datetime passed >1 hour ago AND attendance=-1 → automatically converted to no-show
+  - Statistics now accurate: Yesterday showed 31 "waiting" (incorrect) → now shows 31 "no-show" (correct)
 - **YClients CRM Direct Links**: Added button to open specific booking in YClients CRM
   - Correct URL format: `https://yclients.com/timetable/{companyId}#main_date={date}&open_modal_by_record_id={recordId}`
   - Button positioned in first column (left of status badge) for easy access
