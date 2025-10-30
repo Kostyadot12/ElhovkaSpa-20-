@@ -134,6 +134,37 @@ export interface GoodsTransactionData {
   amount?: number;
   loyalty_abonement_id?: number | null;
   loyalty_certificate_id?: number | null;
+  master_id?: number; // Администратор, продавший товар
+}
+
+// YClients Storage Operation (складская операция из API /storage_operations)
+export interface StorageOperation {
+  id: number;
+  create_date: string;
+  record_id?: number; // ID записи, к которой относится операция
+  client_id?: number;
+  client?: {
+    id: number;
+    name: string;
+    phone: string;
+  };
+  type_id: number; // Тип операции (продажа, приход, списание и т.д.)
+  master_id?: number; // Администратор, выполнивший операцию
+  master?: {
+    id: number;
+    name: string;
+  };
+  storage_id: number;
+  items: Array<{
+    id: number;
+    good_id: number;
+    good_title: string;
+    amount: number;
+    cost_per_unit: number;
+    cost: number;
+    loyalty_abonement_id?: number;
+    loyalty_certificate_id?: number;
+  }>;
 }
 
 // Complete Booking Record from YClients API

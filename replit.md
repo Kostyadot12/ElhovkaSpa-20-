@@ -4,6 +4,12 @@
 This is a full-stack JavaScript application designed to integrate with the YClients API. Its primary purpose is to display client bookings, allow filtering by various criteria, and provide detailed information for each booking. The project aims to offer a comprehensive dashboard for managing and analyzing booking data, including payment analysis (subscriptions vs. cash) and administrator effectiveness tracking. It is built for production, featuring robust caching, error handling, and a user-friendly interface.
 
 **Latest Update (Oct 30, 2025):** 
+- **AUTOMATIC GOODS LOADING**: Implemented товарные операции (storage_operations) integration
+  - Automatic loading: When loading bookings via "Загрузить с API", storage_operations are loaded automatically for the same period
+  - New API method: `getStorageOperations()` fetches from `/storage_operations/{companyId}` with pagination
+  - Conversion: Storage operations converted to goods_transactions and saved to DB
+  - New page: "Продажи товаров" (Sales) shows all goods transactions with statistics
+  - Endpoint: `GET /api/goods-transactions?start_date=YYYY-MM-DD&end_date=YYYY-MM-DD` for retrieving sales data
 - **CRITICAL STATUS FIX**: Fixed booking status logic for past dates
   - Records with attendance=-1 (waiting) for past dates now correctly show as "Не пришел" (no-show)
   - Logic: If booking datetime passed >1 hour ago AND attendance=-1 → automatically converted to no-show

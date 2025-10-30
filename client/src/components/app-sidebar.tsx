@@ -1,4 +1,4 @@
-import { Calendar, LayoutDashboard, Users, Settings, BarChart3, UserCog } from "lucide-react";
+import { Calendar, LayoutDashboard, Users, Settings, BarChart3, UserCog, ShoppingCart } from "lucide-react";
 import {
   Sidebar,
   SidebarContent,
@@ -23,6 +23,11 @@ const menuItems = [
     title: "Записи",
     url: "/bookings",
     icon: Calendar,
+  },
+  {
+    title: "Продажи товаров",
+    url: "/sales",
+    icon: ShoppingCart,
   },
   {
     title: "Администраторы",

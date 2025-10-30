@@ -3,6 +3,7 @@ import { createServer, type Server } from "http";
 import rateLimit from "express-rate-limit";
 import { yclientsService } from "./yclients-service";
 import { adminAnalyticsService } from "./admin-analytics-service";
+import { storage } from "./storage";
 import { BookingFilters } from "@shared/schema";
 
 // Rate limiters for different endpoint types
@@ -279,6 +280,51 @@ export async function registerRoutes(app: Express): Promise<Server> {
         success: false,
         data: [],
         meta: { message: "Failed to fetch services" },
+      });
+    }
+  });
+
+  // Get goods transactions (товарные операции) за период
+  app.get("/api/goods-transactions", costlyLimiter, async (req, res) => {
+    try {
+      const startDate = req.query.start_date as string | undefined;
+      const endDate = req.query.end_date as string | undefined;
+      const isSubscription = req.query.is_subscription === 'true' ? true : req.query.is_subscription === 'false' ? false : undefined;
+
+      // Парсим timestamps из строк YYYY-MM-DD
+      let startTimestamp: number | undefined;
+      let endTimestamp: number | undefined;
+
+      if (startDate) {
+        const date = new Date(startDate);
+        startTimestamp = Math.floor(date.getTime() / 1000);
+      }
+
+      if (endDate) {
+        const date = new Date(endDate);
+        // Конец дня (23:59:59)
+        endTimestamp = Math.floor(date.getTime() / 1000) + 86399;
+      }
+
+      const transactions = await storage.getGoodsTransactions({
+        startDate: startTimestamp,
+        endDate: endTimestamp,
+        isSubscription,
+      });
+
+      res.json({
+        success: true,
+        data: transactions,
+        meta: {
+          total_count: transactions.length,
+        },
+      });
+    } catch (error: any) {
+      console.error("Error in /api/goods-transactions:", error);
+      res.status(500).json({
+        success: false,
+        data: [],
+        meta: { message: error.message || "Failed to fetch goods transactions" },
       });
     }
   });

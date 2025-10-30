@@ -10,6 +10,7 @@ import { AppSidebar } from "@/components/app-sidebar";
 import Dashboard from "@/pages/dashboard";
 import Bookings from "@/pages/bookings";
 import AdminAnalytics from "@/pages/admin-analytics";
+import Sales from "@/pages/sales";
 import NotFound from "@/pages/not-found";
 
 function Router() {
@@ -18,6 +19,7 @@ function Router() {
       <Route path="/" component={Dashboard} />
       <Route path="/bookings" component={Bookings} />
       <Route path="/admin-analytics" component={AdminAnalytics} />
+      <Route path="/sales" component={Sales} />
       <Route component={NotFound} />
     </Switch>
   );
