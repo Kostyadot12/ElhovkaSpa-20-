@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { pgTable, text, varchar, integer, boolean, timestamp, jsonb, serial } from "drizzle-orm/pg-core";
+import { pgTable, text, varchar, integer, boolean, timestamp, jsonb, serial, real } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 
@@ -25,7 +25,7 @@ export const bookings = pgTable("bookings", {
   
   // Payment information
   paymentType: varchar("payment_type", { length: 50 }), // 'subscription' | 'cash' | 'mixed' | 'unpaid'
-  paymentAmount: integer("payment_amount").default(0), // Сумма оплаты в копейках
+  paymentAmount: real("payment_amount").default(0), // Сумма оплаты в рублях (YClients API возвращает дробные значения)
   
   // Full record data as JSON
   fullData: jsonb("full_data").notNull(),
