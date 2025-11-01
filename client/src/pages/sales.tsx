@@ -20,7 +20,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 
-type TransactionFilter = 'all' | 'sales' | 'usage';
+type TransactionFilter = 'all' | 'usage';
 
 export default function Sales() {
   const lastMonthPreset = DATE_PRESETS.find(p => p.value === "last-month");
@@ -46,14 +46,11 @@ export default function Sales() {
 
   const transactions = transactionsResponse?.data || [];
 
-  // Разделяем на продажи и списания
-  const sales = transactions.filter(t => t.amount && t.amount > 0);
+  // Все транзакции - это списания (usage)
   const usage = transactions.filter(t => t.amount && t.amount < 0);
 
   // Применяем фильтр
-  const filteredTransactions = filter === 'sales' ? sales : 
-                               filter === 'usage' ? usage : 
-                               transactions;
+  const filteredTransactions = filter === 'usage' ? usage : transactions;
 
   // Статистика - сейчас у нас только списания абонементов
   const totalUsage = usage.length;
@@ -91,8 +88,8 @@ export default function Sales() {
           Статистика использования абонементов клиентами
         </p>
         <div className="mt-2 p-3 bg-muted/50 rounded-md text-sm text-muted-foreground">
-          ℹ️ Данные о фактических продажах абонементов недоступны через YClients API. 
-          Показаны записи об использовании абонементов (списания визитов).
+          <strong>Важно:</strong> Данные о фактических продажах абонементов недоступны через YClients API. 
+          Показаны только записи об использовании абонементов (списания визитов).
         </div>
       </div>
 
@@ -177,15 +174,9 @@ export default function Sales() {
                           {formatDate(transaction.date)}
                         </TableCell>
                         <TableCell>
-                          {transaction.amount && transaction.amount > 0 ? (
-                            <Badge variant="default" className="bg-green-600" data-testid={`badge-operation-sale-${transaction.id}`}>
-                              Продажа
-                            </Badge>
-                          ) : (
-                            <Badge variant="secondary" data-testid={`badge-operation-usage-${transaction.id}`}>
-                              Списание
-                            </Badge>
-                          )}
+                          <Badge variant="secondary" data-testid={`badge-operation-usage-${transaction.id}`}>
+                            Списание
+                          </Badge>
                         </TableCell>
                         <TableCell>
                           {transaction.title}
