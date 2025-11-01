@@ -111,6 +111,24 @@ export default function Sales() {
         <Badge variant="secondary" data-testid="badge-transactions-count">
           Операций: {filteredTransactions.length}
         </Badge>
+        <button
+          className="px-4 py-2 bg-primary text-primary-foreground rounded hover:bg-primary/90"
+          onClick={async () => {
+            try {
+              const url = `/api/test/sale?start_date=${startDateFormatted}&end_date=${endDateFormatted}`;
+              console.log('[TEST] Calling:', url);
+              const response = await fetch(url);
+              const data = await response.json();
+              console.log('[TEST] /sale endpoint response:', data);
+              alert('Проверьте консоль браузера для результатов');
+            } catch (error) {
+              console.error('[TEST] Error:', error);
+              alert('Ошибка: ' + error);
+            }
+          }}
+        >
+          TEST /sale API
+        </button>
       </div>
 
       {isLoading ? (
