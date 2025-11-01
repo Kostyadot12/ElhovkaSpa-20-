@@ -497,6 +497,39 @@ export class YClientsService {
     }
   }
 
+  // ТЕСТОВЫЙ МЕТОД: Проверить endpoint /sale
+  async testSaleEndpoint(startDate: string, endDate: string): Promise<any> {
+    try {
+      console.log(`[YClients TEST] Testing /sale endpoint for ${startDate} to ${endDate}`);
+      
+      if (!this.userToken) {
+        console.log("[YClients TEST] Waiting for User Token initialization...");
+        await new Promise(resolve => setTimeout(resolve, 2000));
+      }
+
+      const params: Record<string, any> = {
+        start_date: startDate,
+        end_date: endDate,
+        count: 200,
+        page: 1,
+      };
+
+      const response = await this.client.get(
+        `/sale/${this.companyId}`,
+        { 
+          params,
+          headers: this.getAuthHeaders()
+        }
+      );
+
+      console.log(`[YClients TEST] /sale response:`, JSON.stringify(response.data, null, 2));
+      return response.data;
+    } catch (error: any) {
+      console.error("[YClients TEST] Error testing /sale endpoint:", error.response?.data || error.message);
+      return { success: false, error: error.message, details: error.response?.data };
+    }
+  }
+
   async getStats(): Promise<DashboardStats> {
     try {
       // Получаем записи напрямую из БД (без автоматической загрузки из API)

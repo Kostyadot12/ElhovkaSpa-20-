@@ -109,6 +109,38 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  // ТЕСТОВЫЙ endpoint: проверить /sale API
+  app.get("/api/test/sale", async (req, res) => {
+    try {
+      const { start_date, end_date } = req.query;
+      
+      if (!start_date || typeof start_date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(start_date)) {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid start_date format. Expected YYYY-MM-DD",
+        });
+      }
+
+      if (!end_date || typeof end_date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(end_date)) {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid end_date format. Expected YYYY-MM-DD",
+        });
+      }
+
+      console.log(`[API TEST] Testing /sale endpoint for ${start_date} to ${end_date}`);
+      const result = await yclientsService.testSaleEndpoint(start_date, end_date);
+      
+      res.json(result);
+    } catch (error: any) {
+      console.error("Error in /api/test/sale:", error);
+      res.status(500).json({
+        success: false,
+        message: error.message || "Failed to test sale endpoint",
+      });
+    }
+  });
+
   // Backfill bookings for any date - загрузить ВСЕ записи за выбранную дату
   app.post("/api/bookings/backfill-date", async (req, res) => {
     try {
