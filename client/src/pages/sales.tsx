@@ -4,7 +4,7 @@ import { StatsLoadingSkeleton, TableLoadingSkeleton } from "@/components/loading
 import { EmptyState } from "@/components/empty-state";
 import { DateRangeSelector } from "@/components/date-range-selector";
 import { GoodsTransaction } from "@shared/schema";
-import { ShoppingCart, Package, TrendingUp, DollarSign } from "lucide-react";
+import { ShoppingCart, Package, TrendingUp, DollarSign, ArrowUpCircle, ArrowDownCircle } from "lucide-react";
 import { useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -12,11 +12,21 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { format } from "date-fns";
 import { ru } from "date-fns/locale";
 import { DateRange, DatePreset, DATE_PRESETS, formatDateForAPI } from "@/lib/date-utils";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+
+type TransactionFilter = 'all' | 'sales' | 'usage';
 
 export default function Sales() {
-  const yesterdayPreset = DATE_PRESETS.find(p => p.value === "yesterday");
-  const [dateRange, setDateRange] = useState<DateRange>(yesterdayPreset?.getRange() || { from: new Date(), to: new Date() });
-  const [selectedPreset, setSelectedPreset] = useState<DatePreset>("yesterday");
+  const thisMonthPreset = DATE_PRESETS.find(p => p.value === "this-month");
+  const [dateRange, setDateRange] = useState<DateRange>(thisMonthPreset?.getRange() || { from: new Date(), to: new Date() });
+  const [selectedPreset, setSelectedPreset] = useState<DatePreset>("this-month");
+  const [filter, setFilter] = useState<TransactionFilter>('all');
 
   const startDateFormatted = formatDateForAPI(dateRange.from);
   const endDateFormatted = formatDateForAPI(dateRange.to);
@@ -36,16 +46,22 @@ export default function Sales() {
 
   const transactions = transactionsResponse?.data || [];
 
-  // Фильтруем только продажи (amount > 0)
+  // Разделяем на продажи и списания
   const sales = transactions.filter(t => t.amount && t.amount > 0);
+  const usage = transactions.filter(t => t.amount && t.amount < 0);
 
-  // Статистика
+  // Применяем фильтр
+  const filteredTransactions = filter === 'sales' ? sales : 
+                               filter === 'usage' ? usage : 
+                               transactions;
+
+  // Статистика продаж
   const totalSales = sales.length;
   const totalRevenue = sales.reduce((sum, t) => sum + (t.cost || 0), 0);
-  const subscriptionSales = sales.filter(t => t.isSubscription).length;
-  const subscriptionRevenue = sales.filter(t => t.isSubscription).reduce((sum, t) => sum + (t.cost || 0), 0);
-  const otherSales = sales.filter(t => !t.isSubscription).length;
-  const otherRevenue = sales.filter(t => !t.isSubscription).reduce((sum, t) => sum + (t.cost || 0), 0);
+  
+  // Статистика списаний
+  const totalUsage = usage.length;
+  const totalUsageValue = usage.reduce((sum, t) => sum + Math.abs(t.cost || 0), 0);
 
   const handleDateRangeChange = (range: DateRange, preset?: DatePreset) => {
     setDateRange(range);
@@ -68,20 +84,30 @@ export default function Sales() {
   return (
     <div className="space-y-8">
       <div>
-        <h1 className="text-3xl font-semibold mb-2">Продажи товаров</h1>
+        <h1 className="text-3xl font-semibold mb-2">Товарные операции</h1>
         <p className="text-muted-foreground">
-          Товарные операции и статистика продаж
+          Продажи товаров и списание абонементов
         </p>
       </div>
 
-      <div className="flex items-center gap-3">
+      <div className="flex items-center gap-3 flex-wrap">
         <DateRangeSelector
           value={dateRange}
           onChange={handleDateRangeChange}
           selectedPreset={selectedPreset}
         />
-        <Badge variant="secondary" data-testid="badge-sales-count">
-          Продаж: {totalSales}
+        <Select value={filter} onValueChange={(v) => setFilter(v as TransactionFilter)}>
+          <SelectTrigger className="w-[200px]" data-testid="select-transaction-filter">
+            <SelectValue placeholder="Тип операции" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">Все операции</SelectItem>
+            <SelectItem value="sales">Только продажи</SelectItem>
+            <SelectItem value="usage">Только списания</SelectItem>
+          </SelectContent>
+        </Select>
+        <Badge variant="secondary" data-testid="badge-transactions-count">
+          Операций: {filteredTransactions.length}
         </Badge>
       </div>
 
@@ -94,49 +120,50 @@ export default function Sales() {
         <>
           <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
             <StatCard
-              icon={ShoppingCart}
-              title="Всего продаж"
+              icon={ArrowUpCircle}
+              title="Продажи"
               value={totalSales}
+              description={formatCurrency(totalRevenue)}
               data-testid="stat-total-sales"
             />
             <StatCard
-              icon={DollarSign}
-              title="Общая выручка"
-              value={formatCurrency(totalRevenue)}
-              data-testid="stat-total-revenue"
+              icon={ArrowDownCircle}
+              title="Списания"
+              value={totalUsage}
+              description={formatCurrency(totalUsageValue)}
+              data-testid="stat-total-usage"
             />
             <StatCard
               icon={Package}
-              title="Абонементы"
-              value={subscriptionSales}
-              description={formatCurrency(subscriptionRevenue)}
-              data-testid="stat-subscription-sales"
+              title="Всего операций"
+              value={transactions.length}
+              data-testid="stat-total-transactions"
             />
             <StatCard
-              icon={TrendingUp}
-              title="Другие товары"
-              value={otherSales}
-              description={formatCurrency(otherRevenue)}
-              data-testid="stat-other-sales"
+              icon={DollarSign}
+              title="Чистая выручка"
+              value={formatCurrency(totalRevenue - totalUsageValue)}
+              data-testid="stat-net-revenue"
             />
           </div>
 
-          {sales.length === 0 ? (
+          {filteredTransactions.length === 0 ? (
             <EmptyState
-              title="Нет продаж"
-              description={`За выбранный период не было продаж товаров`}
+              title="Нет операций"
+              description={`За выбранный период не было товарных операций`}
               icon={ShoppingCart}
             />
           ) : (
             <Card>
               <CardHeader>
-                <CardTitle>Список продаж</CardTitle>
+                <CardTitle>Список операций</CardTitle>
               </CardHeader>
               <CardContent>
                 <Table>
                   <TableHeader>
                     <TableRow>
                       <TableHead>Дата</TableHead>
+                      <TableHead>Операция</TableHead>
                       <TableHead>Название</TableHead>
                       <TableHead className="text-center">Количество</TableHead>
                       <TableHead className="text-right">Стоимость</TableHead>
@@ -144,31 +171,42 @@ export default function Sales() {
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {sales.map((sale) => (
-                      <TableRow key={sale.id} data-testid={`row-sale-${sale.id}`}>
+                    {filteredTransactions.map((transaction) => (
+                      <TableRow key={transaction.id} data-testid={`row-transaction-${transaction.id}`}>
                         <TableCell className="font-medium">
-                          {formatDate(sale.date)}
+                          {formatDate(transaction.date)}
                         </TableCell>
                         <TableCell>
-                          {sale.title}
+                          {transaction.amount && transaction.amount > 0 ? (
+                            <Badge variant="default" className="bg-green-600" data-testid={`badge-operation-sale-${transaction.id}`}>
+                              Продажа
+                            </Badge>
+                          ) : (
+                            <Badge variant="secondary" data-testid={`badge-operation-usage-${transaction.id}`}>
+                              Списание
+                            </Badge>
+                          )}
+                        </TableCell>
+                        <TableCell>
+                          {transaction.title}
                         </TableCell>
                         <TableCell className="text-center">
-                          {sale.amount}
+                          {Math.abs(transaction.amount || 0)}
                         </TableCell>
                         <TableCell className="text-right font-semibold">
-                          {formatCurrency(sale.cost || 0)}
+                          {formatCurrency(transaction.cost || 0)}
                         </TableCell>
                         <TableCell className="text-center">
-                          {sale.isSubscription ? (
-                            <Badge variant="default" data-testid={`badge-type-subscription-${sale.id}`}>
+                          {transaction.isSubscription ? (
+                            <Badge variant="outline" data-testid={`badge-type-subscription-${transaction.id}`}>
                               Абонемент
                             </Badge>
-                          ) : sale.isCertificate ? (
-                            <Badge variant="secondary" data-testid={`badge-type-certificate-${sale.id}`}>
+                          ) : transaction.isCertificate ? (
+                            <Badge variant="outline" data-testid={`badge-type-certificate-${transaction.id}`}>
                               Сертификат
                             </Badge>
                           ) : (
-                            <Badge variant="outline" data-testid={`badge-type-other-${sale.id}`}>
+                            <Badge variant="outline" data-testid={`badge-type-other-${transaction.id}`}>
                               Товар
                             </Badge>
                           )}
