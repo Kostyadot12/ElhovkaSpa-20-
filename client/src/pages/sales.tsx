@@ -23,9 +23,9 @@ import {
 type TransactionFilter = 'all' | 'sales' | 'usage';
 
 export default function Sales() {
-  const thisMonthPreset = DATE_PRESETS.find(p => p.value === "this-month");
-  const [dateRange, setDateRange] = useState<DateRange>(thisMonthPreset?.getRange() || { from: new Date(), to: new Date() });
-  const [selectedPreset, setSelectedPreset] = useState<DatePreset>("this-month");
+  const lastMonthPreset = DATE_PRESETS.find(p => p.value === "last-month");
+  const [dateRange, setDateRange] = useState<DateRange>(lastMonthPreset?.getRange() || { from: new Date(), to: new Date() });
+  const [selectedPreset, setSelectedPreset] = useState<DatePreset>("last-month");
   const [filter, setFilter] = useState<TransactionFilter>('all');
 
   const startDateFormatted = formatDateForAPI(dateRange.from);
@@ -55,13 +55,15 @@ export default function Sales() {
                                filter === 'usage' ? usage : 
                                transactions;
 
-  // Статистика продаж
-  const totalSales = sales.length;
-  const totalRevenue = sales.reduce((sum, t) => sum + (t.cost || 0), 0);
-  
-  // Статистика списаний
+  // Статистика - сейчас у нас только списания абонементов
   const totalUsage = usage.length;
   const totalUsageValue = usage.reduce((sum, t) => sum + Math.abs(t.cost || 0), 0);
+  
+  // Уникальные абонементы (по loyalty_abonement_id)
+  const uniqueAbonements = new Set(
+    usage.filter(t => t.loyaltyAbonementId).map(t => t.loyaltyAbonementId)
+  );
+  const uniqueAbonementsCount = uniqueAbonements.size;
 
   const handleDateRangeChange = (range: DateRange, preset?: DatePreset) => {
     setDateRange(range);
@@ -84,10 +86,14 @@ export default function Sales() {
   return (
     <div className="space-y-8">
       <div>
-        <h1 className="text-3xl font-semibold mb-2">Товарные операции</h1>
+        <h1 className="text-3xl font-semibold mb-2">Использование абонементов</h1>
         <p className="text-muted-foreground">
-          Продажи товаров и списание абонементов
+          Статистика использования абонементов клиентами
         </p>
+        <div className="mt-2 p-3 bg-muted/50 rounded-md text-sm text-muted-foreground">
+          ℹ️ Данные о фактических продажах абонементов недоступны через YClients API. 
+          Показаны записи об использовании абонементов (списания визитов).
+        </div>
       </div>
 
       <div className="flex items-center gap-3 flex-wrap">
@@ -97,13 +103,12 @@ export default function Sales() {
           selectedPreset={selectedPreset}
         />
         <Select value={filter} onValueChange={(v) => setFilter(v as TransactionFilter)}>
-          <SelectTrigger className="w-[200px]" data-testid="select-transaction-filter">
-            <SelectValue placeholder="Тип операции" />
+          <SelectTrigger className="w-[240px]" data-testid="select-transaction-filter">
+            <SelectValue placeholder="Фильтр" />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="all">Все операции</SelectItem>
-            <SelectItem value="sales">Только продажи</SelectItem>
-            <SelectItem value="usage">Только списания</SelectItem>
+            <SelectItem value="all">Все абонементы</SelectItem>
+            <SelectItem value="usage">Только использованные</SelectItem>
           </SelectContent>
         </Select>
         <Badge variant="secondary" data-testid="badge-transactions-count">
@@ -118,45 +123,40 @@ export default function Sales() {
         </>
       ) : (
         <>
-          <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
-            <StatCard
-              icon={ArrowUpCircle}
-              title="Продажи"
-              value={totalSales}
-              description={formatCurrency(totalRevenue)}
-              data-testid="stat-total-sales"
-            />
+          <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
             <StatCard
               icon={ArrowDownCircle}
-              title="Списания"
+              title="Всего списаний"
               value={totalUsage}
-              description={formatCurrency(totalUsageValue)}
+              description={`На сумму ${formatCurrency(totalUsageValue)}`}
               data-testid="stat-total-usage"
             />
             <StatCard
               icon={Package}
-              title="Всего операций"
-              value={transactions.length}
-              data-testid="stat-total-transactions"
+              title="Уникальных абонементов"
+              value={uniqueAbonementsCount}
+              description="Использовано разных абонементов"
+              data-testid="stat-unique-abonements"
             />
             <StatCard
-              icon={DollarSign}
-              title="Чистая выручка"
-              value={formatCurrency(totalRevenue - totalUsageValue)}
-              data-testid="stat-net-revenue"
+              icon={TrendingUp}
+              title="Средняя стоимость визита"
+              value={totalUsage > 0 ? formatCurrency(totalUsageValue / totalUsage) : formatCurrency(0)}
+              description="Средняя стоимость одного визита"
+              data-testid="stat-avg-cost"
             />
           </div>
 
           {filteredTransactions.length === 0 ? (
             <EmptyState
-              title="Нет операций"
-              description={`За выбранный период не было товарных операций`}
+              title="Нет данных"
+              description={`За выбранный период не было использования абонементов`}
               icon={ShoppingCart}
             />
           ) : (
             <Card>
               <CardHeader>
-                <CardTitle>Список операций</CardTitle>
+                <CardTitle>Список использований</CardTitle>
               </CardHeader>
               <CardContent>
                 <Table>
@@ -164,8 +164,8 @@ export default function Sales() {
                     <TableRow>
                       <TableHead>Дата</TableHead>
                       <TableHead>Операция</TableHead>
-                      <TableHead>Название</TableHead>
-                      <TableHead className="text-center">Количество</TableHead>
+                      <TableHead>Название абонемента</TableHead>
+                      <TableHead className="text-center">Визитов</TableHead>
                       <TableHead className="text-right">Стоимость</TableHead>
                       <TableHead className="text-center">Тип</TableHead>
                     </TableRow>
