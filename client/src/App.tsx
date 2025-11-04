@@ -11,6 +11,7 @@ import Dashboard from "@/pages/dashboard";
 import Bookings from "@/pages/bookings";
 import AdminAnalytics from "@/pages/admin-analytics";
 import Sales from "@/pages/sales";
+import ProductsSales from "@/pages/products-sales";
 import NotFound from "@/pages/not-found";
 
 function Router() {
@@ -20,6 +21,7 @@ function Router() {
       <Route path="/bookings" component={Bookings} />
       <Route path="/admin-analytics" component={AdminAnalytics} />
       <Route path="/sales" component={Sales} />
+      <Route path="/products-sales" component={ProductsSales} />
       <Route component={NotFound} />
     </Switch>
   );

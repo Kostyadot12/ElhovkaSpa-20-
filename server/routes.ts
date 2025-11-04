@@ -141,6 +141,126 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  // Получить продажи из БД с фильтрацией
+  app.get("/api/sales", costlyLimiter, async (req, res) => {
+    try {
+      const filters: {
+        startDate?: number;
+        endDate?: number;
+        masterId?: number;
+      } = {};
+
+      if (req.query.start_date && typeof req.query.start_date === 'string') {
+        const match = req.query.start_date.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+        if (match) {
+          const [, year, month, day] = match;
+          const date = new Date(parseInt(year), parseInt(month) - 1, parseInt(day));
+          filters.startDate = Math.floor(date.getTime() / 1000);
+        }
+      }
+
+      if (req.query.end_date && typeof req.query.end_date === 'string') {
+        const match = req.query.end_date.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+        if (match) {
+          const [, year, month, day] = match;
+          const date = new Date(parseInt(year), parseInt(month) - 1, parseInt(day), 23, 59, 59);
+          filters.endDate = Math.floor(date.getTime() / 1000);
+        }
+      }
+
+      if (req.query.master_id) {
+        filters.masterId = parseInt(req.query.master_id as string);
+      }
+
+      const sales = await storage.getSales(filters);
+      
+      res.json({
+        success: true,
+        data: sales,
+        meta: { total_count: sales.length },
+      });
+    } catch (error: any) {
+      console.error("Error in /api/sales:", error);
+      res.status(500).json({
+        success: false,
+        data: [],
+        meta: { message: error.message || "Failed to fetch sales" },
+      });
+    }
+  });
+
+  // Загрузить продажи за диапазон дат с API (с пагинацией) - SSE для прогресса
+  app.post("/api/sales/load-range", costlyLimiter, async (req, res) => {
+    try {
+      const { start_date, end_date } = req.body;
+      
+      if (!start_date || !/^\d{4}-\d{2}-\d{2}$/.test(start_date)) {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid start_date format. Expected YYYY-MM-DD",
+        });
+      }
+
+      if (!end_date || !/^\d{4}-\d{2}-\d{2}$/.test(end_date)) {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid end_date format. Expected YYYY-MM-DD",
+        });
+      }
+
+      // Настроим SSE заголовки
+      res.setHeader('Content-Type', 'text/event-stream');
+      res.setHeader('Cache-Control', 'no-cache');
+      res.setHeader('Connection', 'keep-alive');
+      res.flushHeaders();
+
+      console.log(`[API Sales] Starting load for range ${start_date} to ${end_date}...`);
+
+      // Callback для отправки прогресса
+      const sendProgress = (data: { loaded: number; total: number; percentage: number; currentPage: number }) => {
+        const message = {
+          type: 'progress',
+          loaded: data.loaded,
+          total: data.total,
+          percentage: data.percentage,
+          currentPage: data.currentPage,
+        };
+        res.write(`data: ${JSON.stringify(message)}\n\n`);
+      };
+
+      try {
+        const result = await yclientsService.loadSalesRange(start_date, end_date, sendProgress);
+        
+        // Отправляем финальное сообщение
+        const finalMessage = {
+          type: 'complete',
+          success: true,
+          pagesLoaded: result.pagesLoaded,
+          totalSales: result.totalSales,
+          dateRange: result.dateRange,
+          message: `Successfully loaded ${result.totalSales} sales from ${result.pagesLoaded} pages`,
+        };
+        res.write(`data: ${JSON.stringify(finalMessage)}\n\n`);
+        res.end();
+      } catch (error: any) {
+        console.error("Error in /api/sales/load-range:", error);
+        const errorMessage = {
+          type: 'error',
+          success: false,
+          message: error.message || "Failed to load sales from API",
+        };
+        res.write(`data: ${JSON.stringify(errorMessage)}\n\n`);
+        res.end();
+      }
+    } catch (error: any) {
+      console.error("Error setting up /api/sales/load-range:", error);
+      res.status(500).json({
+        success: false,
+        message: error.message || "Failed to setup loading stream",
+      });
+    }
+  });
+
   // Backfill bookings for any date - загрузить ВСЕ записи за выбранную дату
   app.post("/api/bookings/backfill-date", async (req, res) => {
     try {

@@ -9,8 +9,11 @@ import {
   type BookingRecord,
   type GoodsTransaction,
   type InsertGoodsTransaction,
+  type Sale,
+  type InsertSale,
   bookings,
   goodsTransactions,
+  sales,
   users 
 } from "@shared/schema";
 
@@ -50,6 +53,15 @@ export interface IStorage {
   }): Promise<GoodsTransaction[]>;
   upsertGoodsTransaction(transaction: InsertGoodsTransaction): Promise<GoodsTransaction>;
   upsertGoodsTransactions(transactions: InsertGoodsTransaction[]): Promise<GoodsTransaction[]>;
+  
+  // Sales methods
+  getSales(filters?: {
+    startDate?: number;
+    endDate?: number;
+    masterId?: number;
+  }): Promise<Sale[]>;
+  saveSales(salesRecords: any[]): Promise<Sale[]>;
+  getSalesByDateRange(startDate: number, endDate: number): Promise<Sale[]>;
 }
 
 // Helper function to convert datetime to unix timestamp
@@ -373,6 +385,103 @@ export class DbStorage implements IStorage {
     }
 
     return results;
+  }
+
+  // Sales methods
+  async getSales(filters: {
+    startDate?: number;
+    endDate?: number;
+    masterId?: number;
+  } = {}): Promise<Sale[]> {
+    const conditions = [];
+
+    if (filters.startDate) {
+      conditions.push(gte(sales.date, filters.startDate));
+    }
+    if (filters.endDate) {
+      conditions.push(lte(sales.date, filters.endDate));
+    }
+    if (filters.masterId) {
+      conditions.push(eq(sales.masterId, filters.masterId));
+    }
+
+    if (conditions.length === 0) {
+      return await db.select().from(sales).orderBy(sales.date);
+    }
+
+    return await db.select().from(sales)
+      .where(and(...conditions))
+      .orderBy(sales.date);
+  }
+
+  async saveSales(salesRecords: any[]): Promise<Sale[]> {
+    if (salesRecords.length === 0) return [];
+
+    const salesData: InsertSale[] = salesRecords.map(sale => ({
+      transactionId: sale.transactionId,
+      clientId: sale.clientId || null,
+      masterId: sale.masterId || null,
+      createdUserId: sale.createdUserId || null,
+      goodId: sale.goodId || null,
+      goodTitle: sale.goodTitle,
+      cost: sale.cost || 0,
+      amount: sale.amount || 1,
+      isSubscription: sale.isSubscription || false,
+      isCertificate: sale.isCertificate || false,
+      loyaltyAbonementId: sale.loyaltyAbonementId || null,
+      loyaltyCertificateId: sale.loyaltyCertificateId || null,
+      paymentType: sale.paymentType || null,
+      date: sale.date,
+      datetime: sale.datetime || null,
+      fullData: sale.fullData,
+      updatedAt: sale.updatedAt || new Date(),
+    }));
+
+    // Insert in batches for better performance
+    const batchSize = 100;
+    const results: Sale[] = [];
+
+    for (let i = 0; i < salesData.length; i += batchSize) {
+      const batch = salesData.slice(i, i + batchSize);
+      const batchResults = await db
+        .insert(sales)
+        .values(batch)
+        .onConflictDoUpdate({
+          target: sales.transactionId,
+          set: {
+            clientId: sql`excluded.client_id`,
+            masterId: sql`excluded.master_id`,
+            createdUserId: sql`excluded.created_user_id`,
+            goodId: sql`excluded.good_id`,
+            goodTitle: sql`excluded.good_title`,
+            cost: sql`excluded.cost`,
+            amount: sql`excluded.amount`,
+            isSubscription: sql`excluded.is_subscription`,
+            isCertificate: sql`excluded.is_certificate`,
+            loyaltyAbonementId: sql`excluded.loyalty_abonement_id`,
+            loyaltyCertificateId: sql`excluded.loyalty_certificate_id`,
+            paymentType: sql`excluded.payment_type`,
+            date: sql`excluded.date`,
+            datetime: sql`excluded.datetime`,
+            fullData: sql`excluded.full_data`,
+            updatedAt: new Date(),
+          },
+        })
+        .returning();
+      
+      results.push(...batchResults);
+    }
+
+    return results;
+  }
+
+  async getSalesByDateRange(startDate: number, endDate: number): Promise<Sale[]> {
+    return await db.select().from(sales)
+      .where(and(
+        gte(sales.date, startDate),
+        lte(sales.date, endDate)
+      ))
+      .orderBy(sales.date);
   }
 }
 

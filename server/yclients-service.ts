@@ -530,6 +530,203 @@ export class YClientsService {
     }
   }
 
+  // Получить продажи из /sale endpoint
+  async getSales(filters: {
+    startDate?: string;
+    endDate?: string;
+    page?: number;
+    count?: number;
+  } = {}): Promise<any> {
+    try {
+      if (!this.userToken) {
+        console.log("[YClients] Waiting for User Token initialization...");
+        await new Promise(resolve => setTimeout(resolve, 2000));
+      }
+
+      const params: Record<string, any> = {
+        count: filters.count || 300,
+        page: filters.page || 1,
+      };
+
+      if (filters.startDate) params.start_date = filters.startDate;
+      if (filters.endDate) params.end_date = filters.endDate;
+
+      const response = await this.client.get(
+        `/sale/${this.companyId}`,
+        { 
+          params,
+          headers: this.getAuthHeaders()
+        }
+      );
+
+      return response.data;
+    } catch (error: any) {
+      console.error("[YClients] Error fetching sales:", error.response?.data || error.message);
+      throw error;
+    }
+  }
+
+  // Нормализация записи о продаже из API
+  private normalizeSaleRecord(sale: any): any {
+    const date = sale.date || sale.datetime || Math.floor(Date.now() / 1000);
+    const datetime = sale.datetime || sale.date || Math.floor(Date.now() / 1000);
+
+    return {
+      transactionId: sale.id,
+      clientId: sale.client_id || null,
+      masterId: sale.master_id || null,
+      createdUserId: sale.created_user_id || null,
+      goodId: sale.good_id || null,
+      goodTitle: sale.title || 'Неизвестный товар',
+      cost: sale.cost || 0,
+      amount: sale.amount || 1,
+      isSubscription: !!sale.loyalty_abonement_id,
+      isCertificate: !!sale.loyalty_certificate_id,
+      loyaltyAbonementId: sale.loyalty_abonement_id || null,
+      loyaltyCertificateId: sale.loyalty_certificate_id || null,
+      paymentType: sale.payment_type || null,
+      date,
+      datetime,
+      fullData: sale,
+      updatedAt: new Date(),
+    };
+  }
+
+  // Загрузить продажи за диапазон дат с автоматической пагинацией и SSE прогрессом
+  async loadSalesRange(
+    startDate: string, 
+    endDate: string,
+    onProgress?: (data: { loaded: number; total: number; percentage: number; currentPage: number }) => void
+  ): Promise<{
+    pagesLoaded: number;
+    totalSales: number;
+    dateRange: { startDate: string; endDate: string };
+  }> {
+    try {
+      console.log(`[YClients Sales] Starting load for ${startDate} to ${endDate}`);
+
+      if (!this.userToken) {
+        console.log("[YClients Sales] Waiting for User Token initialization...");
+        await new Promise(resolve => setTimeout(resolve, 2000));
+      }
+
+      let page = 1;
+      let totalSales = 0;
+      const pageSize = 300;
+
+      // Первый запрос для определения общего количества
+      const firstParams = {
+        start_date: startDate,
+        end_date: endDate,
+        page: 1,
+        count: pageSize,
+      };
+
+      const firstResponse = await this.client.get(
+        `/sale/${this.companyId}`,
+        { 
+          params: firstParams,
+          headers: this.getAuthHeaders()
+        }
+      );
+
+      if (!firstResponse.data.success || !firstResponse.data.data) {
+        console.log(`[YClients Sales] No sales data found`);
+        return {
+          pagesLoaded: 0,
+          totalSales: 0,
+          dateRange: { startDate, endDate },
+        };
+      }
+
+      const estimatedTotal = firstResponse.data.meta?.total_count || firstResponse.data.data.length;
+      console.log(`[YClients Sales] Estimated total: ${estimatedTotal} sales`);
+
+      // Обрабатываем первую страницу
+      const firstSales = firstResponse.data.data;
+      console.log(`[YClients Sales] Page ${page} loaded ${firstSales.length} sales`);
+
+      const normalizedFirstSales = firstSales.map((s: any) => this.normalizeSaleRecord(s));
+      await storage.saveSales(normalizedFirstSales);
+      totalSales += firstSales.length;
+
+      // Отправляем прогресс
+      if (onProgress) {
+        const percentage = estimatedTotal > 0 ? Math.round((totalSales / estimatedTotal) * 100) : 100;
+        onProgress({ loaded: totalSales, total: estimatedTotal, percentage, currentPage: page });
+      }
+
+      // Если все данные на первой странице - завершаем
+      const allDataOnFirstPage = firstSales.length < pageSize;
+      
+      if (!allDataOnFirstPage) {
+        page++;
+
+        // Загружаем остальные страницы
+        while (true) {
+          console.log(`[YClients Sales] Loading page ${page}...`);
+
+          // Задержка между запросами
+          await new Promise(resolve => setTimeout(resolve, 500));
+
+          const params = {
+            start_date: startDate,
+            end_date: endDate,
+            page,
+            count: pageSize,
+          };
+
+          const response = await this.client.get(
+            `/sale/${this.companyId}`,
+            { 
+              params,
+              headers: this.getAuthHeaders()
+            }
+          );
+
+          if (!response.data.success || !response.data.data || response.data.data.length === 0) {
+            console.log(`[YClients Sales] Page ${page} returned no data, stopping`);
+            break;
+          }
+
+          const sales = response.data.data;
+          console.log(`[YClients Sales] Page ${page} loaded ${sales.length} sales`);
+
+          const normalizedSales = sales.map((s: any) => this.normalizeSaleRecord(s));
+          await storage.saveSales(normalizedSales);
+          totalSales += sales.length;
+
+          // Отправляем прогресс
+          if (onProgress) {
+            const percentage = estimatedTotal > 0 ? Math.round((totalSales / estimatedTotal) * 100) : 100;
+            onProgress({ loaded: totalSales, total: estimatedTotal, percentage, currentPage: page });
+          }
+
+          // Последняя страница
+          if (sales.length < pageSize) {
+            console.log(`[YClients Sales] Page ${page} returned ${sales.length} < ${pageSize}, last page reached`);
+            break;
+          }
+
+          page++;
+        }
+      } else {
+        console.log(`[YClients Sales] All data loaded on first page`);
+      }
+
+      console.log(`[YClients Sales] Completed! Loaded ${page} pages, ${totalSales} total sales for ${startDate} to ${endDate}`);
+
+      return {
+        pagesLoaded: page,
+        totalSales,
+        dateRange: { startDate, endDate },
+      };
+    } catch (error: any) {
+      console.error("[YClients Sales] Error loading sales range:", error.response?.data || error.message);
+      throw error;
+    }
+  }
+
   async getStats(): Promise<DashboardStats> {
     try {
       // Получаем записи напрямую из БД (без автоматической загрузки из API)

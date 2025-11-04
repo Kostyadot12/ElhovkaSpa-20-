@@ -82,6 +82,50 @@ export const insertGoodsTransactionSchema = createInsertSchema(goodsTransactions
 export type InsertGoodsTransaction = z.infer<typeof insertGoodsTransactionSchema>;
 export type GoodsTransaction = typeof goodsTransactions.$inferSelect;
 
+// YClients Sales (фактические продажи товаров/абонементов из /sale endpoint)
+export const sales = pgTable("sales", {
+  id: serial("id").primaryKey(),
+  transactionId: integer("transaction_id").notNull().unique(), // ID транзакции из YClients API
+  
+  // Участники
+  clientId: integer("client_id"), // Клиент
+  masterId: integer("master_id"), // Администратор, который продал
+  createdUserId: integer("created_user_id"), // Администратор, создавший запись
+  
+  // Детали товара
+  goodId: integer("good_id"), // ID товара (может быть null для manual goods)
+  goodTitle: text("good_title").notNull(), // Название товара/абонемента
+  cost: real("cost").default(0), // Цена в рублях (может быть дробное)
+  amount: integer("amount").default(1), // Количество
+  
+  // Флаги типа товара
+  isSubscription: boolean("is_subscription").default(false), // Абонемент
+  isCertificate: boolean("is_certificate").default(false), // Сертификат
+  loyaltyAbonementId: integer("loyalty_abonement_id"),
+  loyaltyCertificateId: integer("loyalty_certificate_id"),
+  
+  // Оплата
+  paymentType: varchar("payment_type", { length: 50 }), // Способ оплаты
+  
+  // Даты
+  date: integer("date").notNull(), // Дата продажи (unix timestamp)
+  datetime: integer("datetime"), // Время продажи (unix timestamp)
+  
+  // Полные данные транзакции из API
+  fullData: jsonb("full_data").notNull(),
+  
+  // Timestamps для кеширования
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+export const insertSaleSchema = createInsertSchema(sales).omit({
+  id: true,
+});
+
+export type InsertSale = z.infer<typeof insertSaleSchema>;
+export type Sale = typeof sales.$inferSelect;
+
 // YClients Service Schema
 export interface Service {
   id: number;
@@ -137,6 +181,23 @@ export interface GoodsTransactionData {
   master_id?: number; // Администратор, продавший товар
 }
 
+// YClients Sale Record (from /sale API endpoint)
+export interface SaleRecord {
+  id: number;
+  client_id?: number;
+  master_id?: number; // Администратор, который продал
+  created_user_id?: number;
+  good_id?: number | null;
+  title: string;
+  cost: number;
+  amount?: number;
+  loyalty_abonement_id?: number | null;
+  loyalty_certificate_id?: number | null;
+  payment_type?: string;
+  date?: number; // Unix timestamp
+  datetime?: number; // Unix timestamp
+  [key: string]: any; // Для других полей от API
+}
 
 // Complete Booking Record from YClients API
 export interface BookingRecord {
