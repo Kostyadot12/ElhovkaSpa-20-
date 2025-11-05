@@ -43,14 +43,16 @@ The application employs a modular, component-based architecture, ensuring a clea
     - **Metrics**: Includes "Potential" (cash clients without subscriptions), subscription usage tracking, unique abonements, and average visit cost.
     - **UI**: Date range selector, summary cards, and a revenue-ranked table.
 - **Date Range Analysis**: Flexible date range selection with presets and a custom calendar, automatically recalculating all statistics. Phone numbers are masked for privacy.
-- **Sales Tracking (Products & Subscriptions)**: Full-featured sales tracking system using YClients `/sale` endpoint to track ACTUAL PURCHASES (not usage) of products and subscriptions.
-    - **Data Model**: `sales` table stores all fields from YClients API: transaction_id, date, product details (good_id, good_title, cost, amount), client info, administrator (master_id), payment type, and full JSON payload
-    - **UI**: Dedicated `/products-sales` page with DateRangeSelector, manual "Загрузить с API" button, SSE-based real-time progress bar, and table view showing product name + total cost
-    - **Loading Pattern**: Follows same two-stage approach as bookings (instant DB view + manual API load), with automatic pagination (300 records/page) and SSE progress updates
-    - **Error Handling**: Robust SSE error propagation with toast notifications, detailed console logging for debugging, graceful handling of API unavailability
-    - **Caching**: PostgreSQL storage with batch upserts, same predicate-based invalidation as bookings
+- **Sales Tracking (Products & Subscriptions)**: Infrastructure created for tracking product/subscription sales, but **YClients API limitation discovered**.
+    - **Critical API Finding**: After extensive testing of YClients API v1 and v2 endpoints, no working endpoint exists for retrieving sales data:
+      - `/sale/{companyId}` - Returns 404 (not found)
+      - `/storage_sale/{companyId}` - Returns 404 (not found)  
+      - `/transactions/{companyId}` - Returns financial transactions but with incompatible data structure
+    - **Current Implementation**: System extracts product sales through `goods_transactions` field in booking records (`/records` endpoint). This provides subscription/product usage data with administrator attribution via `masterId`.
+    - **Data Model**: `sales` table exists with full schema (transaction_id, date, product details, client info, payment type) but currently populated only from `goods_transactions` within bookings
+    - **UI**: Dedicated `/products-sales` page with DateRangeSelector, manual load button, SSE progress, but currently shows "No sales endpoint available" message
+    - **Future Enhancement**: If YClients provides working sales endpoint or clarifies proper endpoint usage, system is ready to integrate it
     - **Navigation**: Accessible via sidebar item "Продажи" with ShoppingBag icon
-    - **Known Limitation**: YClients `/sale/{companyId}` endpoint may require special permissions or may not be available for all companies (returns 404 in some cases). When endpoint is unavailable, errors are properly surfaced to users via toast notifications.
 
 ## External Dependencies
 - **YClients REST API**: For booking, staff, and service data.

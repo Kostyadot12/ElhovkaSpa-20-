@@ -497,10 +497,10 @@ export class YClientsService {
     }
   }
 
-  // ТЕСТОВЫЙ МЕТОД: Проверить endpoint /sale
+  // ТЕСТОВЫЙ МЕТОД: Проверить endpoint /transactions
   async testSaleEndpoint(startDate: string, endDate: string): Promise<any> {
     try {
-      console.log(`[YClients TEST] Testing /sale endpoint for ${startDate} to ${endDate}`);
+      console.log(`[YClients TEST] Testing /transactions endpoint for ${startDate} to ${endDate}`);
       
       if (!this.userToken) {
         console.log("[YClients TEST] Waiting for User Token initialization...");
@@ -515,22 +515,23 @@ export class YClientsService {
       };
 
       const response = await this.client.get(
-        `/sale/${this.companyId}`,
+        `/transactions/${this.companyId}`,
         { 
           params,
           headers: this.getAuthHeaders()
         }
       );
 
-      console.log(`[YClients TEST] /sale response:`, JSON.stringify(response.data, null, 2));
+      console.log(`[YClients TEST] /transactions response:`, JSON.stringify(response.data, null, 2));
       return response.data;
     } catch (error: any) {
-      console.error("[YClients TEST] Error testing /sale endpoint:", error.response?.data || error.message);
+      console.error("[YClients TEST] Error testing /transactions endpoint:", error.response?.data || error.message);
       return { success: false, error: error.message, details: error.response?.data };
     }
   }
 
-  // Получить продажи из /sale endpoint
+  // Получить транзакции из /transactions endpoint (official YClients API)
+  // Этот endpoint возвращает финансовые транзакции, включая продажи товаров и абонементов
   async getSales(filters: {
     startDate?: string;
     endDate?: string;
@@ -552,7 +553,7 @@ export class YClientsService {
       if (filters.endDate) params.end_date = filters.endDate;
 
       const response = await this.client.get(
-        `/sale/${this.companyId}`,
+        `/transactions/${this.companyId}`,
         { 
           params,
           headers: this.getAuthHeaders()
@@ -566,10 +567,26 @@ export class YClientsService {
     }
   }
 
-  // Нормализация записи о продаже из API
+  // Нормализация записи о транзакции/продаже из /transactions API
+  // Конвертирует ISO8601 даты в unix timestamps для совместимости с БД
   private normalizeSaleRecord(sale: any): any {
-    const date = sale.date || sale.datetime || Math.floor(Date.now() / 1000);
-    const datetime = sale.datetime || sale.date || Math.floor(Date.now() / 1000);
+    // Функция конвертации значения в unix timestamp
+    const convertToTimestamp = (value: any): number => {
+      if (typeof value === 'number') return value;
+      if (typeof value === 'string') {
+        // Обработка ISO8601 дат (например: "2025-11-04T21:30:00+0400")
+        const timestamp = Math.floor(new Date(value).getTime() / 1000);
+        return isNaN(timestamp) ? Math.floor(Date.now() / 1000) : timestamp;
+      }
+      return Math.floor(Date.now() / 1000);
+    };
+
+    const date = convertToTimestamp(sale.date || sale.datetime);
+    const datetime = convertToTimestamp(sale.datetime || sale.date);
+
+    // Конвертация cost и amount в числа (могут приходить как строки)
+    const cost = typeof sale.cost === 'string' ? parseFloat(sale.cost) : (sale.cost || 0);
+    const amount = typeof sale.amount === 'string' ? parseInt(sale.amount) : (sale.amount || 1);
 
     return {
       transactionId: sale.id,
@@ -577,9 +594,9 @@ export class YClientsService {
       masterId: sale.master_id || null,
       createdUserId: sale.created_user_id || null,
       goodId: sale.good_id || null,
-      goodTitle: sale.title || 'Неизвестный товар',
-      cost: sale.cost || 0,
-      amount: sale.amount || 1,
+      goodTitle: sale.title || sale.good_title || 'Неизвестный товар',
+      cost,
+      amount,
       isSubscription: !!sale.loyalty_abonement_id,
       isCertificate: !!sale.loyalty_certificate_id,
       loyaltyAbonementId: sale.loyalty_abonement_id || null,
@@ -623,7 +640,7 @@ export class YClientsService {
       };
 
       const firstResponse = await this.client.get(
-        `/sale/${this.companyId}`,
+        `/transactions/${this.companyId}`,
         { 
           params: firstParams,
           headers: this.getAuthHeaders()
@@ -647,6 +664,12 @@ export class YClientsService {
       console.log(`[YClients Sales] Page ${page} loaded ${firstSales.length} sales`);
 
       const normalizedFirstSales = firstSales.map((s: any) => this.normalizeSaleRecord(s));
+      
+      // Debug: log first normalized sale to check structure
+      if (normalizedFirstSales.length > 0) {
+        console.log('[YClients Sales DEBUG] First normalized sale:', JSON.stringify(normalizedFirstSales[0], null, 2));
+      }
+      
       await storage.saveSales(normalizedFirstSales);
       totalSales += firstSales.length;
 
@@ -677,7 +700,7 @@ export class YClientsService {
           };
 
           const response = await this.client.get(
-            `/sale/${this.companyId}`,
+            `/transactions/${this.companyId}`,
             { 
               params,
               headers: this.getAuthHeaders()
