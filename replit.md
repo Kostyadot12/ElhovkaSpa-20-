@@ -43,16 +43,20 @@ The application employs a modular, component-based architecture, ensuring a clea
     - **Metrics**: Includes "Potential" (cash clients without subscriptions), subscription usage tracking, unique abonements, and average visit cost.
     - **UI**: Date range selector, summary cards, and a revenue-ranked table.
 - **Date Range Analysis**: Flexible date range selection with presets and a custom calendar, automatically recalculating all statistics. Phone numbers are masked for privacy.
-- **Sales Tracking (Products & Subscriptions)**: Infrastructure created for tracking product/subscription sales, but **YClients API limitation discovered**.
-    - **Critical API Finding**: After extensive testing of YClients API v1 and v2 endpoints, no working endpoint exists for retrieving sales data:
-      - `/sale/{companyId}` - Returns 404 (not found)
-      - `/storage_sale/{companyId}` - Returns 404 (not found)  
-      - `/transactions/{companyId}` - Returns financial transactions but with incompatible data structure
-    - **Current Implementation**: System extracts product sales through `goods_transactions` field in booking records (`/records` endpoint). This provides subscription/product usage data with administrator attribution via `masterId`.
-    - **Data Model**: `sales` table exists with full schema (transaction_id, date, product details, client info, payment type) but currently populated only from `goods_transactions` within bookings
-    - **UI**: Dedicated `/products-sales` page with DateRangeSelector, manual load button, SSE progress, but currently shows "No sales endpoint available" message
-    - **Future Enhancement**: If YClients provides working sales endpoint or clarifies proper endpoint usage, system is ready to integrate it
+- **Sales Tracking (Products & Subscriptions)**: Full-featured sales tracking using YClients `/storages/transactions` endpoint to track ACTUAL PURCHASES of products and subscriptions.
+    - **Correct Endpoint**: `/storages/transactions/{companyId}` (note: "storages" plural, not "storage")
+    - **Technical Details**: 
+      - Pagination: 500 records/page (YClients API limit)
+      - Rate limiting: 5 requests/second (200ms delay between pages)
+      - Authentication: `Accept: application/vnd.yclients.v2+json` header required
+      - Filtering: `type === 'Продажа товара'`, `cost > 0`, excludes MULTICARD products
+    - **Data Model**: `sales` table stores transaction_id, date, product details (good_id, good_title, cost, amount), client info, administrator (master_id/user_id), payment type, loyalty IDs, and full JSON payload
+    - **UI**: Dedicated `/products-sales` page with DateRangeSelector, manual "Загрузить с API" button, real-time SSE progress bar, and table view with statistics (total sales, revenue, subscriptions, products breakdown)
+    - **Loading Pattern**: Two-stage approach - instant DB view + manual API load with automatic pagination and SSE progress updates
+    - **Error Handling**: Robust SSE error propagation with toast notifications, detailed console logging, graceful API unavailability handling
+    - **Caching**: PostgreSQL storage with batch upserts (`onConflictDoUpdate`), same predicate-based cache invalidation as bookings
     - **Navigation**: Accessible via sidebar item "Продажи" with ShoppingBag icon
+    - **Previously Tested**: Incorrect endpoints `/sale`, `/storage_sale`, `/transactions` (singular) returned 404 or incompatible data
 
 ## External Dependencies
 - **YClients REST API**: For booking, staff, and service data.

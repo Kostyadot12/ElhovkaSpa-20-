@@ -567,7 +567,7 @@ export class YClientsService {
     }
   }
 
-  // Нормализация записи о транзакции/продаже из /transactions API
+  // Нормализация записи о транзакции/продаже из /storages/transactions API
   // Конвертирует ISO8601 даты в unix timestamps для совместимости с БД
   private normalizeSaleRecord(sale: any): any {
     // Функция конвертации значения в unix timestamp
@@ -581,27 +581,31 @@ export class YClientsService {
       return Math.floor(Date.now() / 1000);
     };
 
-    const date = convertToTimestamp(sale.date || sale.datetime);
-    const datetime = convertToTimestamp(sale.datetime || sale.date);
+    const date = convertToTimestamp(sale.create_date || sale.date || sale.datetime);
+    const datetime = convertToTimestamp(sale.create_date || sale.datetime || sale.date);
 
     // Конвертация cost и amount в числа (могут приходить как строки)
     const cost = typeof sale.cost === 'string' ? parseFloat(sale.cost) : (sale.cost || 0);
     const amount = typeof sale.amount === 'string' ? parseInt(sale.amount) : (sale.amount || 1);
 
+    // Извлекаем данные о товаре из объекта good
+    const goodTitle = sale.good?.title || sale.title || sale.good_title || 'Неизвестный товар';
+    const goodId = sale.good?.good_id || sale.good_id || null;
+
     return {
       transactionId: sale.id,
       clientId: sale.client_id || null,
-      masterId: sale.master_id || null,
-      createdUserId: sale.created_user_id || null,
-      goodId: sale.good_id || null,
-      goodTitle: sale.title || sale.good_title || 'Неизвестный товар',
+      masterId: sale.master_id || sale.user_id || null, // master_id или user_id (кто создал транзакцию)
+      createdUserId: sale.user_id || sale.created_user_id || null,
+      goodId,
+      goodTitle,
       cost,
       amount,
-      isSubscription: !!sale.loyalty_abonement_id,
-      isCertificate: !!sale.loyalty_certificate_id,
+      isSubscription: !!(sale.loyalty_abonement_id && sale.loyalty_abonement_id > 0),
+      isCertificate: !!(sale.loyalty_certificate_id && sale.loyalty_certificate_id > 0),
       loyaltyAbonementId: sale.loyalty_abonement_id || null,
       loyaltyCertificateId: sale.loyalty_certificate_id || null,
-      paymentType: sale.payment_type || null,
+      paymentType: sale.payment_method || sale.payment_type || null,
       date,
       datetime,
       fullData: sale,
@@ -629,7 +633,7 @@ export class YClientsService {
 
       let page = 1;
       let totalSales = 0;
-      const pageSize = 300;
+      const pageSize = 500; // Лимит YClients API для storages/transactions
 
       // Первый запрос для определения общего количества
       const firstParams = {
@@ -640,10 +644,13 @@ export class YClientsService {
       };
 
       const firstResponse = await this.client.get(
-        `/transactions/${this.companyId}`,
+        `/storages/transactions/${this.companyId}`,
         { 
           params: firstParams,
-          headers: this.getAuthHeaders()
+          headers: {
+            ...this.getAuthHeaders(),
+            'Accept': 'application/vnd.yclients.v2+json',
+          }
         }
       );
 
@@ -661,17 +668,20 @@ export class YClientsService {
 
       // Обрабатываем первую страницу
       const firstSales = firstResponse.data.data;
-      console.log(`[YClients Sales] Page ${page} loaded ${firstSales.length} sales`);
+      console.log(`[YClients Sales] Page ${page} loaded ${firstSales.length} transactions`);
 
-      const normalizedFirstSales = firstSales.map((s: any) => this.normalizeSaleRecord(s));
-      
-      // Debug: log first normalized sale to check structure
-      if (normalizedFirstSales.length > 0) {
-        console.log('[YClients Sales DEBUG] First normalized sale:', JSON.stringify(normalizedFirstSales[0], null, 2));
-      }
+      // Фильтруем только продажи товаров (исключаем MULTICARD и нулевую стоимость)
+      const filteredSales = firstSales.filter((t: any) => 
+        t.cost > 0 && 
+        t.type === 'Продажа товара' &&
+        (!t.good?.title || t.good.title.indexOf('MULTICARD') === -1)
+      );
+      console.log(`[YClients Sales] Filtered to ${filteredSales.length} product sales (excluded MULTICARD and zero cost)`);
+
+      const normalizedFirstSales = filteredSales.map((s: any) => this.normalizeSaleRecord(s));
       
       await storage.saveSales(normalizedFirstSales);
-      totalSales += firstSales.length;
+      totalSales += filteredSales.length;
 
       // Отправляем прогресс
       if (onProgress) {
@@ -689,8 +699,8 @@ export class YClientsService {
         while (true) {
           console.log(`[YClients Sales] Loading page ${page}...`);
 
-          // Задержка между запросами
-          await new Promise(resolve => setTimeout(resolve, 500));
+          // Задержка 200ms между запросами (5 запросов в секунду)
+          await new Promise(resolve => setTimeout(resolve, 200));
 
           const params = {
             start_date: startDate,
@@ -700,10 +710,13 @@ export class YClientsService {
           };
 
           const response = await this.client.get(
-            `/transactions/${this.companyId}`,
+            `/storages/transactions/${this.companyId}`,
             { 
               params,
-              headers: this.getAuthHeaders()
+              headers: {
+                ...this.getAuthHeaders(),
+                'Accept': 'application/vnd.yclients.v2+json',
+              }
             }
           );
 
@@ -713,11 +726,19 @@ export class YClientsService {
           }
 
           const sales = response.data.data;
-          console.log(`[YClients Sales] Page ${page} loaded ${sales.length} sales`);
+          console.log(`[YClients Sales] Page ${page} loaded ${sales.length} transactions`);
 
-          const normalizedSales = sales.map((s: any) => this.normalizeSaleRecord(s));
+          // Фильтруем только продажи товаров
+          const filteredSales = sales.filter((t: any) => 
+            t.cost > 0 && 
+            t.type === 'Продажа товара' &&
+            (!t.good?.title || t.good.title.indexOf('MULTICARD') === -1)
+          );
+          console.log(`[YClients Sales] Filtered to ${filteredSales.length} product sales`);
+
+          const normalizedSales = filteredSales.map((s: any) => this.normalizeSaleRecord(s));
           await storage.saveSales(normalizedSales);
-          totalSales += sales.length;
+          totalSales += filteredSales.length;
 
           // Отправляем прогресс
           if (onProgress) {

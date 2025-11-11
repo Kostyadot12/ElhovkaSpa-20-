@@ -1,0 +1,86 @@
+1. Первым делом надо получить ВСЕ ТРАНЗАКЦИИ которые были совершены за необходимый промежуток времени. Это может быть 1 день либо несколько. 
+Транзакции мы получаем постранично. По 500 штук из за лимита. Так же не стоит забывать об ограничении 5 запросов в секунду - иначе получишь 429 ошибку (Превышение обращений)
+
+
+
+
+    const getAllDataTransactions = async (company_id: number, curPage: number, dataAgredator: any): Promise<any> => {
+      try {
+        return await this.asyncFnQueueService
+          .delay(
+            () =>
+              this.getStorageTrnsactions({
+                company_id,
+                end_date: check_date_format,
+                start_date: check_date_format,
+                count: 500,
+                page: curPage,
+              }),
+            'ml_ycl',
+          )
+          .toPromise()
+          .then(async ({ data }: any) => {
+            if (data.data.length === 500) {
+              return new Promise(async (resolve) => {
+                resolve(await getAllDataTransactions(company_id, curPage + 1, dataAgredator.concat(data.data)))
+              })
+            } else {
+              return dataAgredator.concat(data.data ?? [])
+            }
+          })
+      } catch (error) {
+        console.log(error)
+        return []
+      }
+    }
+
+
+
+
+  async getStorageTrnsactions(data: {
+    company_id: number
+    start_date: string
+    end_date: string
+    count: number
+    page: number
+  }) {
+    return await this.httpService
+      .get<{ data: any[] }>(
+        ${this.yclientsUrl}/storages/transactions/${data.company_id}?start_date=${data.start_date}&end_date=${data.end_date}&count=${data.count}&page=${data.page},
+        {
+          headers: {
+            Accept: 'application/vnd.yclients.v2+json',
+            Authorization: Bearer ${this.partnerToken}, User ${this.ADMIN_USER_TOKEN},
+          },
+        },
+      )
+      .toPromise()
+  }
+
+
+
+
+
+        const transactions = await getAllDataTransactions(data.clinic_id, 1, [])
+
+
+
+2. Транзакции мы получили и они содержат много всего лишнего. Занимаемся фильтрацией
+
+const loyalty_abonements  = transactions.filter(
+            (transaction: any) =>
+              transaction.cost > 0 &&
+              transaction.type === 'Продажа товара' &&
+              transaction.loyalty_abonement_id > 0 &&
+              transaction.good.title.indexOf('MULTICARD') === -1,
+          )
+
+
+Как итог имеем все абонементы. Можно вывести в консоль и отфильтровать более узкий набор абонементов, но в целом это вся инструкция
+
+
+Тебе так же надо будет использовать айди клиник 
+
+private readonly clinics = [387989, 430265, 231157, 341734, 291422, 524700, 524702, 1343763]
+
+Если нужно только петровку - 387989
