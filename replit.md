@@ -52,9 +52,11 @@ The application employs a modular, component-based architecture, ensuring a clea
       - Filtering: `type === 'Продажа товара'`, `cost > 0`, excludes MULTICARD products
       - Master ID extraction: API returns `sale.master = {id: number, title: string}` object, normalized to `masterId` field
       - Amount handling: YClients represents sales as stock outflows (negative `amount`), `Math.abs()` applied for all revenue/quantity calculations
-    - **Data Model**: `sales` table stores transaction_id, date, product details (good_id, good_title, cost, amount), client info, administrator (master_id extracted from sale.master.id), payment type, loyalty IDs, and full JSON payload
-    - **UI**: Dedicated `/products-sales` page with DateRangeSelector, administrator filter dropdown, manual "Загрузить с API" button, real-time SSE progress bar, and table view with statistics (total sales, revenue, subscriptions, products breakdown)
+    - **Data Model**: `sales` table stores transaction_id, company_id (nullable), date, product details (good_id, good_title, cost, amount), client info, administrator (master_id extracted from sale.master.id), payment type, loyalty IDs, and full JSON payload
+    - **UI**: Dedicated `/products-sales` page with DateRangeSelector, company filter dropdown, administrator filter dropdown, manual "Загрузить с API" button, real-time SSE progress bar, and table view with statistics (total sales, revenue, subscriptions, products breakdown)
+    - **Branch Filtering**: Company selector dropdown populated from `/api/companies` endpoint allows filtering by specific branch or viewing all sales. System persists company_id when loading sales data, enabling accurate branch-specific analysis.
     - **Administrator Filter**: Select dropdown populated from `/api/staff` endpoint allows filtering by specific administrator or viewing all sales. Table includes "Администратор" column showing staff names via efficient Map-based lookup.
+    - **Table Columns**: Displays Дата, Название товара, Администратор, Кол-во, Сумма, and Филиал (branch name via companyMap lookup, displays "—" for missing data).
     - **Loading Pattern**: Two-stage approach - instant DB view + manual API load with automatic pagination and SSE progress updates
     - **Error Handling**: Robust SSE error propagation with toast notifications, staff data loading with retry logic (2 attempts), graceful fallback to "—" for missing administrator data
     - **Caching**: PostgreSQL storage with batch upserts (`onConflictDoUpdate`), same predicate-based cache invalidation as bookings, staff data cached for 5 minutes
