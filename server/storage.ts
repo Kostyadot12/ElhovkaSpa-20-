@@ -400,6 +400,7 @@ export class DbStorage implements IStorage {
     startDate?: number;
     endDate?: number;
     masterId?: number;
+    companyId?: number;
   } = {}): Promise<Sale[]> {
     const conditions = [];
 
@@ -411,6 +412,9 @@ export class DbStorage implements IStorage {
     }
     if (filters.masterId) {
       conditions.push(eq(sales.masterId, filters.masterId));
+    }
+    if (filters.companyId) {
+      conditions.push(eq(sales.companyId, filters.companyId));
     }
 
     if (conditions.length === 0) {
@@ -427,6 +431,7 @@ export class DbStorage implements IStorage {
 
     const salesData: InsertSale[] = salesRecords.map(sale => ({
       transactionId: sale.transactionId,
+      companyId: sale.companyId || null,
       clientId: sale.clientId || null,
       masterId: sale.masterId || null,
       createdUserId: sale.createdUserId || null,
@@ -457,6 +462,7 @@ export class DbStorage implements IStorage {
         .onConflictDoUpdate({
           target: sales.transactionId,
           set: {
+            companyId: sql`excluded.company_id`,
             clientId: sql`excluded.client_id`,
             masterId: sql`excluded.master_id`,
             createdUserId: sql`excluded.created_user_id`,

@@ -148,6 +148,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         startDate?: number;
         endDate?: number;
         masterId?: number;
+        companyId?: number;
       } = {};
 
       if (req.query.start_date && typeof req.query.start_date === 'string') {
@@ -172,6 +173,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
         filters.masterId = parseInt(req.query.master_id as string);
       }
 
+      if (req.query.company_id) {
+        filters.companyId = parseInt(req.query.company_id as string);
+      }
+
       const sales = await storage.getSales(filters);
       
       res.json({
@@ -192,7 +197,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // Загрузить продажи за диапазон дат с API (с пагинацией) - SSE для прогресса
   app.post("/api/sales/load-range", costlyLimiter, async (req, res) => {
     try {
-      const { start_date, end_date } = req.body;
+      const { start_date, end_date, company_id } = req.body;
       
       if (!start_date || !/^\d{4}-\d{2}-\d{2}$/.test(start_date)) {
         return res.status(400).json({
@@ -214,7 +219,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
       res.setHeader('Connection', 'keep-alive');
       res.flushHeaders();
 
-      console.log(`[API Sales] Starting load for range ${start_date} to ${end_date}...`);
+      const companyIdNum = company_id ? parseInt(company_id) : undefined;
+      console.log(`[API Sales] Starting load for range ${start_date} to ${end_date}, company ${companyIdNum || 'default'}...`);
 
       // Callback для отправки прогресса
       const sendProgress = (data: { loaded: number; total: number; percentage: number; currentPage: number }) => {
@@ -229,7 +235,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       };
 
       try {
-        const result = await yclientsService.loadSalesRange(start_date, end_date, sendProgress);
+        const result = await yclientsService.loadSalesRange(start_date, end_date, companyIdNum, sendProgress);
         
         // Отправляем финальное сообщение
         const finalMessage = {

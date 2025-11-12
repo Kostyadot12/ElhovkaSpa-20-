@@ -23,6 +23,7 @@ export default function ProductsSales() {
   const [dateRange, setDateRange] = useState<DateRange>(lastMonthPreset?.getRange() || { from: new Date(), to: new Date() });
   const [selectedPreset, setSelectedPreset] = useState<DatePreset>("last-month");
   const [selectedMasterId, setSelectedMasterId] = useState<string>("all");
+  const [selectedCompanyId, setSelectedCompanyId] = useState<string>("all");
   const [loadProgress, setLoadProgress] = useState<{
     loaded: number;
     total: number;
@@ -47,16 +48,31 @@ export default function ProductsSales() {
   const staff = staffResponse?.data || [];
   const staffMap = new Map(staff.map(s => [s.id, s.name]));
 
+  // Загрузить список филиалов (компаний)
+  const { data: companiesResponse, isLoading: isLoadingCompanies } = useQuery<{
+    success: boolean;
+    data: Array<{ id: number; title: string; publicTitle: string; city: string }>;
+  }>({
+    queryKey: ['/api/companies'],
+    staleTime: 1000 * 60 * 10, // 10 minutes
+  });
+
+  const companies = companiesResponse?.data || [];
+  const companyMap = new Map(companies.map(c => [c.id, c.publicTitle || c.title]));
+
   const { data: salesResponse, isLoading } = useQuery<{
     success: boolean;
     data: Sale[];
     meta?: { total_count?: number };
   }>({
-    queryKey: [`/api/sales`, startDateFormatted, endDateFormatted, selectedMasterId],
+    queryKey: [`/api/sales`, startDateFormatted, endDateFormatted, selectedMasterId, selectedCompanyId],
     queryFn: async () => {
       let url = `/api/sales?start_date=${startDateFormatted}&end_date=${endDateFormatted}`;
       if (selectedMasterId !== "all") {
         url += `&master_id=${selectedMasterId}`;
+      }
+      if (selectedCompanyId !== "all") {
+        url += `&company_id=${selectedCompanyId}`;
       }
       const response = await fetch(url);
       if (!response.ok) throw new Error('Failed to fetch sales');
@@ -70,17 +86,21 @@ export default function ProductsSales() {
   // Мутация для загрузки данных с API (с пагинацией и SSE для прогресса)
   const loadFromApiMutation = useMutation({
     mutationFn: async () => {
-      console.log('[ProductsSales] Starting SSE load...', { startDateFormatted, endDateFormatted });
+      console.log('[ProductsSales] Starting SSE load...', { startDateFormatted, endDateFormatted, selectedCompanyId });
+      const requestBody: Record<string, string> = {
+        start_date: startDateFormatted,
+        end_date: endDateFormatted,
+      };
+      if (selectedCompanyId !== "all") {
+        requestBody.company_id = selectedCompanyId;
+      }
       return new Promise((resolve, reject) => {
         fetch('/api/sales/load-range', {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
           },
-          body: JSON.stringify({
-            start_date: startDateFormatted,
-            end_date: endDateFormatted,
-          }),
+          body: JSON.stringify(requestBody),
         })
           .then(response => {
             console.log('[ProductsSales] SSE response received:', response.status, response.statusText);
@@ -231,6 +251,22 @@ export default function ProductsSales() {
           selectedPreset={selectedPreset}
         />
         <Select 
+          value={selectedCompanyId} 
+          onValueChange={setSelectedCompanyId}
+        >
+          <SelectTrigger className="w-64" data-testid="select-company">
+            <SelectValue placeholder="Все филиалы" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">Все филиалы</SelectItem>
+            {companies.map((company) => (
+              <SelectItem key={company.id} value={company.id.toString()}>
+                {company.publicTitle || company.title}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <Select 
           value={selectedMasterId} 
           onValueChange={setSelectedMasterId}
         >
@@ -331,12 +367,13 @@ export default function ProductsSales() {
                       <TableHead>Администратор</TableHead>
                       <TableHead className="text-center">Кол-во</TableHead>
                       <TableHead className="text-right">Сумма</TableHead>
-                      <TableHead className="text-center">Тип</TableHead>
+                      <TableHead className="text-center">Филиал</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
                     {sales.map((sale) => {
                       const administratorName = sale.masterId ? (staffMap.get(sale.masterId) || '—') : '—';
+                      const companyName = sale.companyId ? (companyMap.get(sale.companyId) || '—') : '—';
                       return (
                         <TableRow key={sale.id} data-testid={`row-sale-${sale.id}`}>
                           <TableCell className="font-medium">
@@ -354,20 +391,8 @@ export default function ProductsSales() {
                           <TableCell className="text-right font-semibold">
                             {formatCurrency((sale.cost || 0) * Math.abs(sale.amount || 1))}
                           </TableCell>
-                          <TableCell className="text-center">
-                            {sale.isSubscription ? (
-                              <Badge variant="default" data-testid={`badge-type-subscription-${sale.id}`}>
-                                Абонемент
-                              </Badge>
-                            ) : sale.isCertificate ? (
-                              <Badge variant="secondary" data-testid={`badge-type-certificate-${sale.id}`}>
-                                Сертификат
-                              </Badge>
-                            ) : (
-                              <Badge variant="outline" data-testid={`badge-type-product-${sale.id}`}>
-                                Товар
-                              </Badge>
-                            )}
+                          <TableCell className="text-center" data-testid={`text-company-${sale.id}`}>
+                            {companyName}
                           </TableCell>
                         </TableRow>
                       );

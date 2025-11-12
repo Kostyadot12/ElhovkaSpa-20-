@@ -86,6 +86,7 @@ export type GoodsTransaction = typeof goodsTransactions.$inferSelect;
 export const sales = pgTable("sales", {
   id: serial("id").primaryKey(),
   transactionId: integer("transaction_id").notNull().unique(), // ID транзакции из YClients API
+  companyId: integer("company_id"), // ID филиала (nullable для совместимости с существующими записями)
   
   // Участники
   clientId: integer("client_id"), // Клиент

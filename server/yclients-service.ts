@@ -594,7 +594,7 @@ export class YClientsService {
 
   // Нормализация записи о транзакции/продаже из /storages/transactions API
   // Конвертирует ISO8601 даты в unix timestamps для совместимости с БД
-  private normalizeSaleRecord(sale: any): any {
+  private normalizeSaleRecord(sale: any, companyId: number): any {
     // Функция конвертации значения в unix timestamp
     const convertToTimestamp = (value: any): number => {
       if (typeof value === 'number') return value;
@@ -622,6 +622,7 @@ export class YClientsService {
 
     return {
       transactionId: sale.id,
+      companyId,
       clientId: sale.client?.id || sale.client_id || null,
       masterId,
       createdUserId: sale.user_id || sale.created_user_id || null,
@@ -645,6 +646,7 @@ export class YClientsService {
   async loadSalesRange(
     startDate: string, 
     endDate: string,
+    companyId?: number,
     onProgress?: (data: { loaded: number; total: number; percentage: number; currentPage: number }) => void
   ): Promise<{
     pagesLoaded: number;
@@ -652,7 +654,13 @@ export class YClientsService {
     dateRange: { startDate: string; endDate: string };
   }> {
     try {
-      console.log(`[YClients Sales] Starting load for ${startDate} to ${endDate}`);
+      const targetCompanyId = companyId || parseInt(this.companyId as string);
+      
+      if (!Number.isFinite(targetCompanyId) || targetCompanyId <= 0) {
+        throw new Error(`Invalid company ID: ${targetCompanyId}`);
+      }
+      
+      console.log(`[YClients Sales] Starting load for ${startDate} to ${endDate}, company ${targetCompanyId}`);
 
       if (!this.userToken) {
         console.log("[YClients Sales] Waiting for User Token initialization...");
@@ -672,7 +680,7 @@ export class YClientsService {
       };
 
       const firstResponse = await this.client.get(
-        `/storages/transactions/${this.companyId}`,
+        `/storages/transactions/${targetCompanyId}`,
         { 
           params: firstParams,
           headers: {
@@ -706,7 +714,7 @@ export class YClientsService {
       );
       console.log(`[YClients Sales] Filtered to ${filteredSales.length} product sales (excluded MULTICARD and zero cost)`);
 
-      const normalizedFirstSales = filteredSales.map((s: any) => this.normalizeSaleRecord(s));
+      const normalizedFirstSales = filteredSales.map((s: any) => this.normalizeSaleRecord(s, targetCompanyId));
       
       await storage.saveSales(normalizedFirstSales);
       totalSales += filteredSales.length;
@@ -738,7 +746,7 @@ export class YClientsService {
           };
 
           const response = await this.client.get(
-            `/storages/transactions/${this.companyId}`,
+            `/storages/transactions/${targetCompanyId}`,
             { 
               params,
               headers: {
@@ -764,7 +772,7 @@ export class YClientsService {
           );
           console.log(`[YClients Sales] Filtered to ${filteredSales.length} product sales`);
 
-          const normalizedSales = filteredSales.map((s: any) => this.normalizeSaleRecord(s));
+          const normalizedSales = filteredSales.map((s: any) => this.normalizeSaleRecord(s, targetCompanyId));
           await storage.saveSales(normalizedSales);
           totalSales += filteredSales.length;
 
