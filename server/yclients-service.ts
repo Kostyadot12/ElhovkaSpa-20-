@@ -448,6 +448,31 @@ export class YClientsService {
     }
   }
 
+  // Получить информацию о компании по ID
+  async getCompanyInfo(companyId: number): Promise<any> {
+    try {
+      // Ждем получения User Token если еще не готов
+      if (!this.userToken) {
+        console.log("[YClients] Waiting for User Token initialization...");
+        await new Promise(resolve => setTimeout(resolve, 2000));
+      }
+
+      const response = await this.client.get(
+        `/company/${companyId}`,
+        { headers: this.getAuthHeaders() }
+      );
+      
+      if (response.data?.success && response.data?.data) {
+        return response.data.data;
+      }
+      
+      return null;
+    } catch (error) {
+      console.error(`Error fetching company info for ID ${companyId}:`, error);
+      return null;
+    }
+  }
+
   // Извлечь goods_transactions из массива bookings и сохранить в БД
   private async extractAndSaveGoodsTransactions(bookings: any[]): Promise<void> {
     try {

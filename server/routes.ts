@@ -517,6 +517,92 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  // Get all companies
+  app.get("/api/companies", async (req, res) => {
+    try {
+      const companies = await storage.getCompanies();
+      res.json({
+        success: true,
+        data: companies,
+        meta: {
+          total_count: companies.length,
+        },
+      });
+    } catch (error: any) {
+      console.error("Error in /api/companies:", error);
+      res.status(500).json({
+        success: false,
+        data: [],
+        message: error.message || "Failed to fetch companies",
+      });
+    }
+  });
+
+  // Sync all company data from YClients API
+  app.post("/api/companies/sync", async (req, res) => {
+    try {
+      console.log("[API Companies] Starting sync of all branches...");
+      
+      // Список всех ID компаний/филиалов
+      const companyIds = [387989, 430265, 231157, 341734, 291422, 524700, 524702, 1343763];
+      
+      const results = {
+        success: [] as number[],
+        failed: [] as { id: number; error: string }[],
+        total: companyIds.length,
+      };
+
+      // Синхронизируем каждую компанию с обработкой ошибок
+      for (const companyId of companyIds) {
+        try {
+          const companyData = await yclientsService.getCompanyInfo(companyId);
+          
+          if (companyData) {
+            // Нормализуем данные для вставки
+            await storage.upsertCompany({
+              id: companyData.id,
+              title: companyData.title || '',
+              publicTitle: companyData.public_title || companyData.title || '',
+              city: companyData.city || null,
+              address: companyData.address || null,
+              phone: companyData.phone || (companyData.phones?.[0]) || null,
+            });
+            
+            results.success.push(companyId);
+            console.log(`[API Companies] Synced company ${companyId}: ${companyData.public_title || companyData.title}`);
+          } else {
+            results.failed.push({
+              id: companyId,
+              error: "No data returned from API",
+            });
+            console.warn(`[API Companies] No data for company ${companyId}`);
+          }
+        } catch (error: any) {
+          results.failed.push({
+            id: companyId,
+            error: error.message || "Unknown error",
+          });
+          console.error(`[API Companies] Error syncing company ${companyId}:`, error.message);
+        }
+      }
+
+      const successCount = results.success.length;
+      const failedCount = results.failed.length;
+
+      res.json({
+        success: failedCount === 0,
+        message: `Synced ${successCount}/${results.total} companies${failedCount > 0 ? `, ${failedCount} failed` : ''}`,
+        data: results,
+      });
+    } catch (error: any) {
+      console.error("Error in /api/companies/sync:", error);
+      res.status(500).json({
+        success: false,
+        message: error.message || "Failed to sync companies",
+      });
+    }
+  });
+
   const httpServer = createServer(app);
   return httpServer;
 }

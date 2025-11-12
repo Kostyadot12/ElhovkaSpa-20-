@@ -11,9 +11,12 @@ import {
   type InsertGoodsTransaction,
   type Sale,
   type InsertSale,
+  type Company,
+  type InsertCompany,
   bookings,
   goodsTransactions,
   sales,
+  companies,
   users 
 } from "@shared/schema";
 
@@ -62,6 +65,11 @@ export interface IStorage {
   }): Promise<Sale[]>;
   saveSales(salesRecords: any[]): Promise<Sale[]>;
   getSalesByDateRange(startDate: number, endDate: number): Promise<Sale[]>;
+  
+  // Company methods
+  getCompanies(): Promise<Company[]>;
+  getCompanyById(id: number): Promise<Company | undefined>;
+  upsertCompany(data: InsertCompany): Promise<Company>;
 }
 
 // Helper function to convert datetime to unix timestamp
@@ -482,6 +490,39 @@ export class DbStorage implements IStorage {
         lte(sales.date, endDate)
       ))
       .orderBy(sales.date);
+  }
+
+  // Company methods
+  async getCompanies(): Promise<Company[]> {
+    return await db.select().from(companies).orderBy(companies.id);
+  }
+
+  async getCompanyById(id: number): Promise<Company | undefined> {
+    const result = await db.select().from(companies).where(eq(companies.id, id)).limit(1);
+    return result[0];
+  }
+
+  async upsertCompany(data: InsertCompany): Promise<Company> {
+    const result = await db
+      .insert(companies)
+      .values({
+        ...data,
+        updatedAt: new Date(),
+      })
+      .onConflictDoUpdate({
+        target: companies.id,
+        set: {
+          title: sql`excluded.title`,
+          publicTitle: sql`excluded.public_title`,
+          city: sql`excluded.city`,
+          address: sql`excluded.address`,
+          phone: sql`excluded.phone`,
+          updatedAt: new Date(),
+        },
+      })
+      .returning();
+    
+    return result[0];
   }
 }
 

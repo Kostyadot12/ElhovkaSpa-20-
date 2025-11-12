@@ -126,6 +126,24 @@ export const insertSaleSchema = createInsertSchema(sales).omit({
 export type InsertSale = z.infer<typeof insertSaleSchema>;
 export type Sale = typeof sales.$inferSelect;
 
+// YClients Companies (филиалы)
+export const companies = pgTable("companies", {
+  id: integer("id").primaryKey(), // ID компании из YClients
+  title: text("title").notNull(), // Полное название
+  publicTitle: text("public_title"), // Публичное название (короткое)
+  city: text("city"), // Город
+  address: text("address"), // Адрес
+  phone: text("phone"), // Основной телефон
+  
+  // Timestamps
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+export const insertCompanySchema = createInsertSchema(companies);
+
+export type InsertCompany = z.infer<typeof insertCompanySchema>;
+export type Company = typeof companies.$inferSelect;
+
 // YClients Service Schema
 export interface Service {
   id: number;
