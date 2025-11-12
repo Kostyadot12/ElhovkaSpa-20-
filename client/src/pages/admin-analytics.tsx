@@ -3,7 +3,7 @@ import { StatCard } from "@/components/stat-card";
 import { StatsLoadingSkeleton } from "@/components/loading-skeleton";
 import { EmptyState } from "@/components/empty-state";
 import { AdminAnalyticsResponse } from "@shared/schema";
-import { Calendar as CalendarIcon, Users, TrendingUp, DollarSign, Percent, Download, RefreshCw } from "lucide-react";
+import { Calendar as CalendarIcon, Users, TrendingUp, Banknote, Percent, Download, RefreshCw } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Calendar } from "@/components/ui/calendar";
@@ -368,14 +368,14 @@ export default function AdminAnalytics() {
               title="Выручка"
               value={`${analytics.summary.totalRevenue.toLocaleString('ru-RU')} ₽`}
               description="От продажи абонементов"
-              icon={DollarSign}
+              icon={Banknote}
               data-testid="stat-total-revenue"
             />
             <StatCard
               title="Средний чек"
               value={`${analytics.summary.averageTicket.toLocaleString('ru-RU')} ₽`}
               description="Стоимость абонемента"
-              icon={DollarSign}
+              icon={Banknote}
               data-testid="stat-average-ticket"
             />
           </div>

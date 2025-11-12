@@ -5,7 +5,7 @@ import { StatsLoadingSkeleton, TableLoadingSkeleton } from "@/components/loading
 import { EmptyState } from "@/components/empty-state";
 import { DateRangeSelector } from "@/components/date-range-selector";
 import { Sale } from "@shared/schema";
-import { ShoppingBag, TrendingUp, DollarSign, Download, AlertCircle } from "lucide-react";
+import { ShoppingBag, TrendingUp, Banknote, Download, AlertCircle } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -191,7 +191,7 @@ export default function ProductsSales() {
 
   // Статистика
   const totalSales = sales.length;
-  const totalRevenue = sales.reduce((sum, s) => sum + (s.cost || 0) * (s.amount || 1), 0);
+  const totalRevenue = sales.reduce((sum, s) => sum + (s.cost || 0) * Math.abs(s.amount || 1), 0);
   const avgSaleValue = totalSales > 0 ? totalRevenue / totalSales : 0;
   const subscriptionSales = sales.filter(s => s.isSubscription);
   const productSales = sales.filter(s => !s.isSubscription && !s.isCertificate);
@@ -289,7 +289,7 @@ export default function ProductsSales() {
               data-testid="stat-total-sales"
             />
             <StatCard
-              icon={DollarSign}
+              icon={Banknote}
               title="Общая выручка"
               value={formatCurrency(totalRevenue)}
               description="Сумма всех продаж"
@@ -349,10 +349,10 @@ export default function ProductsSales() {
                             {administratorName}
                           </TableCell>
                           <TableCell className="text-center">
-                            {sale.amount || 1}
+                            {Math.abs(sale.amount || 1)}
                           </TableCell>
                           <TableCell className="text-right font-semibold">
-                            {formatCurrency((sale.cost || 0) * (sale.amount || 1))}
+                            {formatCurrency((sale.cost || 0) * Math.abs(sale.amount || 1))}
                           </TableCell>
                           <TableCell className="text-center">
                             {sale.isSubscription ? (

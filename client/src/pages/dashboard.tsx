@@ -6,7 +6,7 @@ import { BookingsTable } from "@/components/bookings-table";
 import { BookingDetailDialog } from "@/components/booking-detail-dialog";
 import { DateRangeSelector } from "@/components/date-range-selector";
 import { DashboardStats, BookingRecord, YClientsApiResponse, getBookingStatus } from "@shared/schema";
-import { Calendar as CalendarIcon, CheckCircle2, Users, CalendarX, Download, RefreshCw, CreditCard, Ticket, DollarSign, AlertCircle, UserX } from "lucide-react";
+import { Calendar as CalendarIcon, CheckCircle2, Users, CalendarX, Download, RefreshCw, CreditCard, Ticket, Banknote, AlertCircle, UserX } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -378,7 +378,7 @@ export default function Dashboard() {
               <StatCard
                 title="Общая выручка (руб)"
                 value={Math.round(dateStats.totalRevenue).toLocaleString('ru-RU')}
-                icon={DollarSign}
+                icon={Banknote}
                 testId="stat-total-revenue"
               />
               <StatCard

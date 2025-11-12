@@ -7,7 +7,7 @@ import {
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { BookingStatusBadge } from "./booking-status-badge";
 import { BookingRecord, getBookingStatus } from "@shared/schema";
-import { Calendar, Clock, User, Phone, Mail, MessageSquare, DollarSign } from "lucide-react";
+import { Calendar, Clock, User, Phone, Mail, MessageSquare, Banknote } from "lucide-react";
 import { format } from "date-fns";
 import { ru } from "date-fns/locale";
 import { Separator } from "@/components/ui/separator";
@@ -178,7 +178,7 @@ export function BookingDetailDialog({ booking, open, onOpenChange }: BookingDeta
                 {totalCost > 0 && (
                   <div className="flex items-center justify-between mt-4 pt-3 border-t">
                     <div className="flex items-center gap-2 text-muted-foreground">
-                      <DollarSign className="h-5 w-5" />
+                      <Banknote className="h-5 w-5" />
                       <span className="font-medium">Итого:</span>
                     </div>
                     <p className="text-xl font-bold font-mono" data-testid="text-total-cost">

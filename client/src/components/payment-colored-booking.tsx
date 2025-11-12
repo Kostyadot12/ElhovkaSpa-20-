@@ -3,7 +3,7 @@ import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { format } from "date-fns";
 import { ru } from "date-fns/locale";
-import { CreditCard, Ticket, DollarSign, Clock, User } from "lucide-react";
+import { CreditCard, Ticket, Banknote, Clock, User } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 interface PaymentColoredBookingProps {
@@ -42,7 +42,7 @@ export function PaymentColoredBooking({ booking, onClick }: PaymentColoredBookin
       bg: "bg-orange-100 dark:bg-orange-900/30",
       border: "border-orange-300 dark:border-orange-700",
       text: "text-orange-900 dark:text-orange-100",
-      icon: DollarSign,
+      icon: Banknote,
       label: "Смешанная",
       badgeVariant: "outline" as const,
     },

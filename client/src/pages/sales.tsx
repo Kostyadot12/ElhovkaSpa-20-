@@ -4,7 +4,7 @@ import { StatsLoadingSkeleton, TableLoadingSkeleton } from "@/components/loading
 import { EmptyState } from "@/components/empty-state";
 import { DateRangeSelector } from "@/components/date-range-selector";
 import { GoodsTransaction } from "@shared/schema";
-import { ShoppingCart, Package, TrendingUp, DollarSign, ArrowUpCircle, ArrowDownCircle } from "lucide-react";
+import { ShoppingCart, Package, TrendingUp, Banknote, ArrowUpCircle, ArrowDownCircle } from "lucide-react";
 import { useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";

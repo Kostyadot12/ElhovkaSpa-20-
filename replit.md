@@ -51,6 +51,7 @@ The application employs a modular, component-based architecture, ensuring a clea
       - Authentication: `Accept: application/vnd.yclients.v2+json` header required
       - Filtering: `type === 'Продажа товара'`, `cost > 0`, excludes MULTICARD products
       - Master ID extraction: API returns `sale.master = {id: number, title: string}` object, normalized to `masterId` field
+      - Amount handling: YClients represents sales as stock outflows (negative `amount`), `Math.abs()` applied for all revenue/quantity calculations
     - **Data Model**: `sales` table stores transaction_id, date, product details (good_id, good_title, cost, amount), client info, administrator (master_id extracted from sale.master.id), payment type, loyalty IDs, and full JSON payload
     - **UI**: Dedicated `/products-sales` page with DateRangeSelector, administrator filter dropdown, manual "Загрузить с API" button, real-time SSE progress bar, and table view with statistics (total sales, revenue, subscriptions, products breakdown)
     - **Administrator Filter**: Select dropdown populated from `/api/staff` endpoint allows filtering by specific administrator or viewing all sales. Table includes "Администратор" column showing staff names via efficient Map-based lookup.
