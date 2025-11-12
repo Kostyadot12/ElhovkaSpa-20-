@@ -50,11 +50,13 @@ The application employs a modular, component-based architecture, ensuring a clea
       - Rate limiting: 5 requests/second (200ms delay between pages)
       - Authentication: `Accept: application/vnd.yclients.v2+json` header required
       - Filtering: `type === 'Продажа товара'`, `cost > 0`, excludes MULTICARD products
-    - **Data Model**: `sales` table stores transaction_id, date, product details (good_id, good_title, cost, amount), client info, administrator (master_id/user_id), payment type, loyalty IDs, and full JSON payload
-    - **UI**: Dedicated `/products-sales` page with DateRangeSelector, manual "Загрузить с API" button, real-time SSE progress bar, and table view with statistics (total sales, revenue, subscriptions, products breakdown)
+      - Master ID extraction: API returns `sale.master = {id: number, title: string}` object, normalized to `masterId` field
+    - **Data Model**: `sales` table stores transaction_id, date, product details (good_id, good_title, cost, amount), client info, administrator (master_id extracted from sale.master.id), payment type, loyalty IDs, and full JSON payload
+    - **UI**: Dedicated `/products-sales` page with DateRangeSelector, administrator filter dropdown, manual "Загрузить с API" button, real-time SSE progress bar, and table view with statistics (total sales, revenue, subscriptions, products breakdown)
+    - **Administrator Filter**: Select dropdown populated from `/api/staff` endpoint allows filtering by specific administrator or viewing all sales. Table includes "Администратор" column showing staff names via efficient Map-based lookup.
     - **Loading Pattern**: Two-stage approach - instant DB view + manual API load with automatic pagination and SSE progress updates
-    - **Error Handling**: Robust SSE error propagation with toast notifications, detailed console logging, graceful API unavailability handling
-    - **Caching**: PostgreSQL storage with batch upserts (`onConflictDoUpdate`), same predicate-based cache invalidation as bookings
+    - **Error Handling**: Robust SSE error propagation with toast notifications, staff data loading with retry logic (2 attempts), graceful fallback to "—" for missing administrator data
+    - **Caching**: PostgreSQL storage with batch upserts (`onConflictDoUpdate`), same predicate-based cache invalidation as bookings, staff data cached for 5 minutes
     - **Navigation**: Accessible via sidebar item "Продажи" with ShoppingBag icon
     - **Previously Tested**: Incorrect endpoints `/sale`, `/storage_sale`, `/transactions` (singular) returned 404 or incompatible data
 
