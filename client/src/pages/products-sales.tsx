@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Progress } from "@/components/ui/progress";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { format } from "date-fns";
 import { ru } from "date-fns/locale";
 import { DateRange, DatePreset, DATE_PRESETS, formatDateForAPI } from "@/lib/date-utils";
@@ -21,6 +22,7 @@ export default function ProductsSales() {
   const lastMonthPreset = DATE_PRESETS.find(p => p.value === "last-month");
   const [dateRange, setDateRange] = useState<DateRange>(lastMonthPreset?.getRange() || { from: new Date(), to: new Date() });
   const [selectedPreset, setSelectedPreset] = useState<DatePreset>("last-month");
+  const [selectedMasterId, setSelectedMasterId] = useState<string>("all");
   const [loadProgress, setLoadProgress] = useState<{
     loaded: number;
     total: number;
@@ -32,14 +34,31 @@ export default function ProductsSales() {
   const startDateFormatted = formatDateForAPI(dateRange.from);
   const endDateFormatted = formatDateForAPI(dateRange.to);
 
+  // Загрузить список сотрудников
+  const { data: staffResponse, isLoading: isLoadingStaff } = useQuery<{
+    success: boolean;
+    data: Array<{ id: number; name: string; specialization?: string }>;
+  }>({
+    queryKey: ['/api/staff'],
+    retry: 2,
+    staleTime: 1000 * 60 * 5, // 5 minutes
+  });
+
+  const staff = staffResponse?.data || [];
+  const staffMap = new Map(staff.map(s => [s.id, s.name]));
+
   const { data: salesResponse, isLoading } = useQuery<{
     success: boolean;
     data: Sale[];
     meta?: { total_count?: number };
   }>({
-    queryKey: [`/api/sales`, startDateFormatted, endDateFormatted],
+    queryKey: [`/api/sales`, startDateFormatted, endDateFormatted, selectedMasterId],
     queryFn: async () => {
-      const response = await fetch(`/api/sales?start_date=${startDateFormatted}&end_date=${endDateFormatted}`);
+      let url = `/api/sales?start_date=${startDateFormatted}&end_date=${endDateFormatted}`;
+      if (selectedMasterId !== "all") {
+        url += `&master_id=${selectedMasterId}`;
+      }
+      const response = await fetch(url);
       if (!response.ok) throw new Error('Failed to fetch sales');
       return response.json();
     },
@@ -211,6 +230,22 @@ export default function ProductsSales() {
           onChange={handleDateRangeChange}
           selectedPreset={selectedPreset}
         />
+        <Select 
+          value={selectedMasterId} 
+          onValueChange={setSelectedMasterId}
+        >
+          <SelectTrigger className="w-64" data-testid="select-administrator">
+            <SelectValue placeholder="Все администраторы" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">Все администраторы</SelectItem>
+            {staff.map((member) => (
+              <SelectItem key={member.id} value={member.id.toString()}>
+                {member.name}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
         <Button
           onClick={() => loadFromApiMutation.mutate()}
           disabled={loadFromApiMutation.isPending}
@@ -293,43 +328,50 @@ export default function ProductsSales() {
                     <TableRow>
                       <TableHead>Дата</TableHead>
                       <TableHead>Название товара</TableHead>
+                      <TableHead>Администратор</TableHead>
                       <TableHead className="text-center">Кол-во</TableHead>
                       <TableHead className="text-right">Сумма</TableHead>
                       <TableHead className="text-center">Тип</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {sales.map((sale) => (
-                      <TableRow key={sale.id} data-testid={`row-sale-${sale.id}`}>
-                        <TableCell className="font-medium">
-                          {formatDate(sale.date)}
-                        </TableCell>
-                        <TableCell>
-                          {sale.goodTitle || 'Без названия'}
-                        </TableCell>
-                        <TableCell className="text-center">
-                          {sale.amount || 1}
-                        </TableCell>
-                        <TableCell className="text-right font-semibold">
-                          {formatCurrency((sale.cost || 0) * (sale.amount || 1))}
-                        </TableCell>
-                        <TableCell className="text-center">
-                          {sale.isSubscription ? (
-                            <Badge variant="default" data-testid={`badge-type-subscription-${sale.id}`}>
-                              Абонемент
-                            </Badge>
-                          ) : sale.isCertificate ? (
-                            <Badge variant="secondary" data-testid={`badge-type-certificate-${sale.id}`}>
-                              Сертификат
-                            </Badge>
-                          ) : (
-                            <Badge variant="outline" data-testid={`badge-type-product-${sale.id}`}>
-                              Товар
-                            </Badge>
-                          )}
-                        </TableCell>
-                      </TableRow>
-                    ))}
+                    {sales.map((sale) => {
+                      const administratorName = sale.masterId ? (staffMap.get(sale.masterId) || '—') : '—';
+                      return (
+                        <TableRow key={sale.id} data-testid={`row-sale-${sale.id}`}>
+                          <TableCell className="font-medium">
+                            {formatDate(sale.date)}
+                          </TableCell>
+                          <TableCell>
+                            {sale.goodTitle || 'Без названия'}
+                          </TableCell>
+                          <TableCell data-testid={`text-administrator-${sale.id}`}>
+                            {administratorName}
+                          </TableCell>
+                          <TableCell className="text-center">
+                            {sale.amount || 1}
+                          </TableCell>
+                          <TableCell className="text-right font-semibold">
+                            {formatCurrency((sale.cost || 0) * (sale.amount || 1))}
+                          </TableCell>
+                          <TableCell className="text-center">
+                            {sale.isSubscription ? (
+                              <Badge variant="default" data-testid={`badge-type-subscription-${sale.id}`}>
+                                Абонемент
+                              </Badge>
+                            ) : sale.isCertificate ? (
+                              <Badge variant="secondary" data-testid={`badge-type-certificate-${sale.id}`}>
+                                Сертификат
+                              </Badge>
+                            ) : (
+                              <Badge variant="outline" data-testid={`badge-type-product-${sale.id}`}>
+                                Товар
+                              </Badge>
+                            )}
+                          </TableCell>
+                        </TableRow>
+                      );
+                    })}
                   </TableBody>
                 </Table>
               </CardContent>

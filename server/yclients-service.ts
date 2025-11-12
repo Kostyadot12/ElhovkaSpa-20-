@@ -592,10 +592,13 @@ export class YClientsService {
     const goodTitle = sale.good?.title || sale.title || sale.good_title || 'Неизвестный товар';
     const goodId = sale.good?.good_id || sale.good_id || null;
 
+    // Извлекаем master_id из объекта master или напрямую из поля
+    const masterId = sale.master?.id || sale.master_id || sale.user_id || null;
+
     return {
       transactionId: sale.id,
-      clientId: sale.client_id || null,
-      masterId: sale.master_id || sale.user_id || null, // master_id или user_id (кто создал транзакцию)
+      clientId: sale.client?.id || sale.client_id || null,
+      masterId,
       createdUserId: sale.user_id || sale.created_user_id || null,
       goodId,
       goodTitle,
