@@ -174,6 +174,7 @@ export interface Staff {
   avatar_big?: string;
   rating?: number;
   votes_count?: number;
+  company_id?: number; // ID филиала где работает сотрудник
 }
 
 // YClients Client Schema

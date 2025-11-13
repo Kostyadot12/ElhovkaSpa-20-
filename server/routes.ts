@@ -498,11 +498,15 @@ export async function registerRoutes(app: Express): Promise<Server> {
       console.log(`[API Staff] Loading staff from ${companies.length} companies...`);
 
       // Параллельно загружаем сотрудников со всех филиалов
-      const staffPromises = companies.map(company => 
-        yclientsService.getStaffByCompany(Number(company.id))
-      );
+      // Создаем пары (company, promise) чтобы правильно связать результаты
+      const staffPromises = companies.map(company => ({
+        company,
+        promise: yclientsService.getStaffByCompany(Number(company.id))
+      }));
 
-      const staffResponses = await Promise.allSettled(staffPromises);
+      const staffResponses = await Promise.allSettled(
+        staffPromises.map(item => item.promise)
+      );
 
       // Объединяем результаты и убираем дубликаты по ID
       const staffMap = new Map();
@@ -510,17 +514,24 @@ export async function registerRoutes(app: Express): Promise<Server> {
       let failCount = 0;
 
       staffResponses.forEach((result, index) => {
+        const company = staffPromises[index].company; // Берем компанию из исходного массива
+        
         if (result.status === 'fulfilled' && result.value.success && result.value.data) {
+          const companyId = company.id;
           result.value.data.forEach(staff => {
             if (!staffMap.has(staff.id)) {
-              staffMap.set(staff.id, staff);
+              // Добавляем company_id к данным сотрудника
+              staffMap.set(staff.id, {
+                ...staff,
+                company_id: companyId,
+              });
             }
           });
-          console.log(`[API Staff] Company ${companies[index].id}: ${result.value.data.length} staff members`);
+          console.log(`[API Staff] Company ${company.id}: ${result.value.data.length} staff members`);
           successCount++;
         } else {
           const reason = result.status === 'rejected' ? result.reason : 'API returned no data';
-          console.warn(`[API Staff] Failed to load staff for company ${companies[index].id}:`, reason);
+          console.warn(`[API Staff] Failed to load staff for company ${company.id}:`, reason);
           failCount++;
         }
       });

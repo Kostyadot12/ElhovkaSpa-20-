@@ -38,11 +38,22 @@ interface AdminSalesResponse {
 interface Staff {
   id: number;
   name: string;
+  company_id?: number;
 }
 
 interface StaffResponse {
   success: boolean;
   data: Staff[];
+}
+
+interface Company {
+  id: number;
+  title: string;
+}
+
+interface CompaniesResponse {
+  success: boolean;
+  data: Company[];
 }
 
 export default function AdminAnalytics() {
@@ -59,16 +70,33 @@ export default function AdminAnalytics() {
     queryKey: [`/api/admin-analytics/sales?start_date=${startDateStr}&end_date=${endDateStr}`],
   });
 
-  // Загрузить staff для получения имен
+  // Загрузить staff для получения имен и филиалов
   const { data: staffResponse } = useQuery<StaffResponse>({
     queryKey: ['/api/staff'],
   });
 
+  // Загрузить список компаний (филиалов)
+  const { data: companiesResponse } = useQuery<CompaniesResponse>({
+    queryKey: ['/api/companies'],
+  });
+
   // Создаем Map для быстрого поиска имен по ID
   const staffMap = new Map<number, string>();
+  const staffCompanyMap = new Map<number, number>();
   if (staffResponse?.data) {
     for (const member of staffResponse.data) {
       staffMap.set(member.id, member.name);
+      if (member.company_id) {
+        staffCompanyMap.set(member.id, member.company_id);
+      }
+    }
+  }
+
+  // Создаем Map для быстрого поиска названий филиалов
+  const companyMap = new Map<number, string>();
+  if (companiesResponse?.data) {
+    for (const company of companiesResponse.data) {
+      companyMap.set(company.id, company.title);
     }
   }
 
@@ -173,6 +201,7 @@ export default function AdminAnalytics() {
                     <TableHeader>
                       <TableRow>
                         <TableHead className="min-w-[200px]">Администратор</TableHead>
+                        <TableHead className="min-w-[150px]">Филиал</TableHead>
                         <TableHead className="text-right">Продано</TableHead>
                         <TableHead className="text-right">Выручка</TableHead>
                         <TableHead className="text-right">Средний чек</TableHead>
@@ -181,10 +210,15 @@ export default function AdminAnalytics() {
                     <TableBody>
                       {adminList.map((admin) => {
                         const adminName = staffMap.get(admin.masterId) || `ID ${admin.masterId}`;
+                        const companyId = staffCompanyMap.get(admin.masterId);
+                        const companyName = companyId ? (companyMap.get(companyId) || '—') : '—';
                         return (
                           <TableRow key={admin.masterId} data-testid={`row-admin-${admin.masterId}`}>
                             <TableCell className="font-medium" data-testid={`text-admin-name-${admin.masterId}`}>
                               {adminName}
+                            </TableCell>
+                            <TableCell className="text-muted-foreground" data-testid={`text-company-${admin.masterId}`}>
+                              {companyName}
                             </TableCell>
                             <TableCell className="text-right" data-testid={`text-count-${admin.masterId}`}>
                               {admin.count}

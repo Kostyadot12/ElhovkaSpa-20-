@@ -46,7 +46,8 @@ The application employs a modular, component-based architecture, ensuring a clea
         - Total subscriptions sold (count)
         - Total revenue from subscription sales
         - Average check per subscription
-    - **UI**: Modern DateRangeSelector component (same as products-sales page) with 6 presets + custom range option, 4 summary cards, and simplified revenue-ranked table (Администратор, Продано, Выручка, Средний чек)
+    - **UI**: Modern DateRangeSelector component (same as products-sales page) with 6 presets + custom range option, 4 summary cards, and simplified revenue-ranked table (Администратор, Филиал, Продано, Выручка, Средний чек)
+    - **Branch Display**: Each administrator row shows their branch/company name via staff.company_id field. Backend endpoint /api/staff enhanced to preserve company_id when aggregating staff from all 8 branches using Promise.allSettled with proper company-promise pairing
     - **Removed Features**: Legacy booking-based analytics (Potential, Conversion, Unique abonements), SSE "load from API" button (data loaded via products-sales page)
 - **Date Range Analysis**: Flexible date range selection with presets and a custom calendar, automatically recalculating all statistics. Phone numbers are masked for privacy.
 - **Sales Tracking (Products & Subscriptions)**: Full-featured sales tracking using YClients `/storages/transactions` endpoint to track ACTUAL PURCHASES of products and subscriptions.
