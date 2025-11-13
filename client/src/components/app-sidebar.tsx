@@ -25,7 +25,7 @@ const menuItems = [
     icon: Calendar,
   },
   {
-    title: "Использование абонементов",
+    title: "Использование",
     url: "/sales",
     icon: ShoppingCart,
   },

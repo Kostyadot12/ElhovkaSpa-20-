@@ -83,7 +83,7 @@ export default function Sales() {
   return (
     <div className="space-y-8">
       <div>
-        <h1 className="text-3xl font-semibold mb-2">Использование абонементов</h1>
+        <h1 className="text-3xl font-semibold mb-2">Использование</h1>
         <p className="text-muted-foreground">
           Статистика использования абонементов клиентами
         </p>
