@@ -639,8 +639,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
         endDate: endTimestamp,
       });
 
-      // Фильтруем только абонементы с валидным masterId и положительным количеством
-      // Исключаем возвраты (negative amount) и zero-amount записи
+      // Фильтруем только абонементы с валидным masterId
+      // YClients API: продажи имеют отрицательный amount (расход со склада)
       const subscriptionSales = allSales.filter(sale => 
         sale.isSubscription && 
         sale.masterId && 
@@ -648,7 +648,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         sale.cost != null &&
         sale.cost > 0 &&
         sale.amount != null &&
-        sale.amount > 0  // Только положительные продажи, исключаем возвраты
+        sale.amount !== 0  // Исключаем только нулевые записи
       );
 
       console.log(`[API Admin Sales] Found ${subscriptionSales.length} subscription sales`);
@@ -662,7 +662,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
       for (const sale of subscriptionSales) {
         const masterId = sale.masterId!;
-        const amount = sale.amount!; // Уже проверено в фильтре
+        const amount = Math.abs(sale.amount!); // YClients: amount отрицательный, берем абсолютное значение
         const cost = sale.cost!; // Уже проверено в фильтре
         const revenue = cost * amount;
 
