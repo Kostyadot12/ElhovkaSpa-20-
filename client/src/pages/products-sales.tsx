@@ -28,6 +28,9 @@ export default function ProductsSales() {
     loaded: number;
     total: number;
     percentage: number;
+    currentCompany?: string;
+    companiesProcessed?: number;
+    companiesTotal?: number;
   } | null>(null);
   
   const { toast } = useToast();
@@ -144,6 +147,9 @@ export default function ProductsSales() {
                             loaded: data.loaded,
                             total: data.total,
                             percentage: data.percentage,
+                            currentCompany: data.currentCompany,
+                            companiesProcessed: data.companiesProcessed,
+                            companiesTotal: data.companiesTotal,
                           });
                         } else if (data.type === 'complete') {
                           setLoadProgress(null);
@@ -302,8 +308,15 @@ export default function ProductsSales() {
           </CardHeader>
           <CardContent className="space-y-4">
             <Progress value={loadProgress.percentage} data-testid="progress-load-sales" />
-            <div className="text-sm text-muted-foreground text-center">
-              Загружено {loadProgress.loaded} из {loadProgress.total} ({loadProgress.percentage.toFixed(0)}%)
+            <div className="text-sm text-muted-foreground text-center space-y-1">
+              {loadProgress.currentCompany && (
+                <div className="font-medium">
+                  Филиал: {loadProgress.currentCompany} ({loadProgress.companiesProcessed}/{loadProgress.companiesTotal})
+                </div>
+              )}
+              <div>
+                Загружено {loadProgress.loaded} из {loadProgress.total} ({loadProgress.percentage.toFixed(0)}%)
+              </div>
             </div>
           </CardContent>
         </Card>

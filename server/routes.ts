@@ -220,43 +220,112 @@ export async function registerRoutes(app: Express): Promise<Server> {
       res.flushHeaders();
 
       const companyIdNum = company_id ? parseInt(company_id) : undefined;
-      console.log(`[API Sales] Starting load for range ${start_date} to ${end_date}, company ${companyIdNum || 'default'}...`);
-
-      // Callback для отправки прогресса
-      const sendProgress = (data: { loaded: number; total: number; percentage: number; currentPage: number }) => {
-        const message = {
-          type: 'progress',
-          loaded: data.loaded,
-          total: data.total,
-          percentage: data.percentage,
-          currentPage: data.currentPage,
-        };
-        res.write(`data: ${JSON.stringify(message)}\n\n`);
-      };
-
-      try {
-        const result = await yclientsService.loadSalesRange(start_date, end_date, companyIdNum, sendProgress);
+      
+      // Если company_id не указан, загружаем для ВСЕХ филиалов
+      if (!companyIdNum) {
+        console.log(`[API Sales] Loading for ALL branches for ${start_date} to ${end_date}...`);
         
-        // Отправляем финальное сообщение
-        const finalMessage = {
-          type: 'complete',
-          success: true,
-          pagesLoaded: result.pagesLoaded,
-          totalSales: result.totalSales,
-          dateRange: result.dateRange,
-          message: `Successfully loaded ${result.totalSales} sales from ${result.pagesLoaded} pages`,
+        try {
+          // Получаем список всех компаний
+          const companies = await storage.getCompanies();
+          console.log(`[API Sales] Found ${companies.length} companies to load`);
+          
+          let totalPagesLoaded = 0;
+          let totalSalesLoaded = 0;
+          let processedCompanies = 0;
+          
+          // Загружаем для каждой компании
+          for (const company of companies) {
+            console.log(`[API Sales] Loading for company ${company.id} (${company.publicTitle || company.title})...`);
+            
+            // Callback для отправки прогресса по всем компаниям
+            const sendProgress = (data: { loaded: number; total: number; percentage: number; currentPage: number }) => {
+              const overallPercentage = Math.round(
+                ((processedCompanies + (data.percentage / 100)) / companies.length) * 100
+              );
+              const message = {
+                type: 'progress',
+                loaded: totalSalesLoaded + data.loaded,
+                total: data.total,
+                percentage: overallPercentage,
+                currentPage: data.currentPage,
+                currentCompany: company.publicTitle || company.title,
+                companiesProcessed: processedCompanies,
+                companiesTotal: companies.length,
+              };
+              res.write(`data: ${JSON.stringify(message)}\n\n`);
+            };
+            
+            const result = await yclientsService.loadSalesRange(start_date, end_date, company.id, sendProgress);
+            totalPagesLoaded += result.pagesLoaded;
+            totalSalesLoaded += result.totalSales;
+            processedCompanies++;
+            
+            console.log(`[API Sales] Loaded ${result.totalSales} sales from company ${company.id}`);
+          }
+          
+          // Отправляем финальное сообщение
+          const finalMessage = {
+            type: 'complete',
+            success: true,
+            pagesLoaded: totalPagesLoaded,
+            totalSales: totalSalesLoaded,
+            companiesProcessed: companies.length,
+            dateRange: { start_date, end_date },
+            message: `Successfully loaded ${totalSalesLoaded} sales from ${companies.length} branches (${totalPagesLoaded} pages)`,
+          };
+          res.write(`data: ${JSON.stringify(finalMessage)}\n\n`);
+          res.end();
+        } catch (error: any) {
+          console.error("Error in /api/sales/load-range (all companies):", error);
+          const errorMessage = {
+            type: 'error',
+            success: false,
+            message: error.message || "Failed to load sales from API",
+          };
+          res.write(`data: ${JSON.stringify(errorMessage)}\n\n`);
+          res.end();
+        }
+      } else {
+        // Загружаем для одного конкретного филиала
+        console.log(`[API Sales] Starting load for range ${start_date} to ${end_date}, company ${companyIdNum}...`);
+
+        // Callback для отправки прогресса
+        const sendProgress = (data: { loaded: number; total: number; percentage: number; currentPage: number }) => {
+          const message = {
+            type: 'progress',
+            loaded: data.loaded,
+            total: data.total,
+            percentage: data.percentage,
+            currentPage: data.currentPage,
+          };
+          res.write(`data: ${JSON.stringify(message)}\n\n`);
         };
-        res.write(`data: ${JSON.stringify(finalMessage)}\n\n`);
-        res.end();
-      } catch (error: any) {
-        console.error("Error in /api/sales/load-range:", error);
-        const errorMessage = {
-          type: 'error',
-          success: false,
-          message: error.message || "Failed to load sales from API",
-        };
-        res.write(`data: ${JSON.stringify(errorMessage)}\n\n`);
-        res.end();
+
+        try {
+          const result = await yclientsService.loadSalesRange(start_date, end_date, companyIdNum, sendProgress);
+          
+          // Отправляем финальное сообщение
+          const finalMessage = {
+            type: 'complete',
+            success: true,
+            pagesLoaded: result.pagesLoaded,
+            totalSales: result.totalSales,
+            dateRange: result.dateRange,
+            message: `Successfully loaded ${result.totalSales} sales from ${result.pagesLoaded} pages`,
+          };
+          res.write(`data: ${JSON.stringify(finalMessage)}\n\n`);
+          res.end();
+        } catch (error: any) {
+          console.error("Error in /api/sales/load-range:", error);
+          const errorMessage = {
+            type: 'error',
+            success: false,
+            message: error.message || "Failed to load sales from API",
+          };
+          res.write(`data: ${JSON.stringify(errorMessage)}\n\n`);
+          res.end();
+        }
       }
     } catch (error: any) {
       console.error("Error setting up /api/sales/load-range:", error);
