@@ -80,9 +80,9 @@ The application employs a modular, component-based architecture, ensuring a clea
 - **Multi-Branch Company Management**: System tracks all 8 clinic branches across Russia with complete branch information stored in PostgreSQL.
     - **Database Schema**: `companies` table with id (integer, PK), title, public_title, short_title, city, address, phone, updated_at
     - **Short Names**: Concise branch names extracted from full titles for UI display (e.g., "Петровка" instead of "Миссис Лазер (Петровка) метро Трубная")
-        - **Extraction Logic**: `extractShortTitle()` function extracts text from parentheses, removes "м." prefix, falls back to brand prefix removal
+        - **Extraction Logic**: `extractShortTitle()` function extracts text from parentheses, removes "м." and "метро " prefixes, falls back to brand prefix removal
         - **Display**: All UI components use `shortTitle || publicTitle || title` fallback pattern for consistent display
-        - **Examples**: Петровка, Сайкина, Пл.Восстания, Горьковская, Казань, Уфа, Тверь
+        - **Examples**: Петровка, Сайкина, Пл.Восстания, Горьковская, Казань, Уфа, Тверь, Ростокино
     - **Branches**: 8 locations - Moscow (Петровка, Сайкина, Ростокино), St. Petersburg (Пл.Восстания, Горьковская), Казань, Уфа, Тверь
     - **YClients Integration**: Uses `/api/v1/company/{companyId}` endpoint to fetch branch details (name, city, address, phone)
     - **API Endpoints**: 

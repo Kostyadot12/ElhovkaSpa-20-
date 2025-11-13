@@ -11,6 +11,7 @@ import { BookingFilters } from "@shared/schema";
  * "Миссис Лазер (Петровка) метро Трубная" → "Петровка"
  * "Миссис лазер (Сайкина) метро Технопарк" → "Сайкина"
  * "Миссис Лазер (м. Пл.Восстания)" → "Пл.Восстания"
+ * "Миссис Лазер метро Ростокино" → "Ростокино"
  */
 function extractShortTitle(fullTitle: string): string {
   const normalized = fullTitle.trim();
@@ -21,6 +22,8 @@ function extractShortTitle(fullTitle: string): string {
     let shortTitle = parenthesesMatch[1].trim();
     // Убираем префикс "м." если есть
     shortTitle = shortTitle.replace(/^м\.\s*/i, '');
+    // Убираем префикс "метро " если есть
+    shortTitle = shortTitle.replace(/^метро\s+/i, '');
     return shortTitle;
   }
   
@@ -31,11 +34,17 @@ function extractShortTitle(fullTitle: string): string {
   const suffixMatch = cleaned.match(/^([а-яА-ЯёЁa-zA-Z0-9\s\-\.]+?)(?:\s+(?:метро|трц|трк|м\.|г\.)|,|$)/i);
   
   if (suffixMatch) {
-    return suffixMatch[1].trim();
+    let shortTitle = suffixMatch[1].trim();
+    // Убираем префикс "метро " если есть
+    shortTitle = shortTitle.replace(/^метро\s+/i, '');
+    return shortTitle;
   }
   
   // Fallback: возвращаем очищенную версию
-  return cleaned || fullTitle;
+  let fallback = cleaned || fullTitle;
+  // Убираем префикс "метро " если есть
+  fallback = fallback.replace(/^метро\s+/i, '');
+  return fallback;
 }
 
 // Rate limiters for different endpoint types
