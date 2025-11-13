@@ -352,11 +352,11 @@ export default function ProductsSales() {
               data-testid="stat-subscriptions"
             />
             <StatCard
-              icon={ShoppingBag}
-              title="Товаров"
-              value={productSales.length}
-              description={`${Math.round(productSales.length / Math.max(totalSales, 1) * 100)}% от всех`}
-              data-testid="stat-products"
+              icon={TrendingUp}
+              title="Средний чек"
+              value={formatCurrency(avgSaleValue)}
+              description="Средняя сумма продажи"
+              data-testid="stat-average-check"
             />
           </div>
 
