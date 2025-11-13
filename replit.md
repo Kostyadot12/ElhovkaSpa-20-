@@ -57,9 +57,16 @@ The application employs a modular, component-based architecture, ensuring a clea
     - **Branch Filtering**: Company selector dropdown populated from `/api/companies` endpoint allows filtering by specific branch or viewing all sales. System persists company_id when loading sales data, enabling accurate branch-specific analysis.
     - **Multi-Branch Loading**: When "Все филиалы" (All branches) option selected, system loads sales from all 8 branches sequentially. SSE progress tracking includes currentCompany, companiesProcessed, companiesTotal fields to display real-time multi-branch progress (e.g., "Филиал: Петровка (1/8)"). Total loaded/total calculations aggregate across all companies. Backend iterates through all companies fetched from storage when company_id is not provided.
     - **Administrator Filter**: Select dropdown populated from `/api/staff` endpoint allows filtering by specific administrator or viewing all sales. Table includes "Администратор" column showing staff names via efficient Map-based lookup.
+    - **Multi-Branch Staff Loading**: GET `/api/staff` endpoint loads staff from ALL 8 branches in parallel to ensure administrator names display for sales from any branch:
+        - Fetches all companies from storage.getCompanies()
+        - Calls getStaffByCompany(Number(company.id)) for each branch in parallel
+        - Uses Promise.allSettled for graceful degradation (returns partial results if some companies fail)
+        - Merges results and deduplicates by staff.id using Map
+        - Returns unified staff list (~315 unique staff members) with metadata "X/Y companies succeeded"
+        - Detailed per-company logging tracks success/failure rates
     - **Table Columns**: Displays Дата, Название товара, Администратор, Кол-во, Сумма, and Филиал (branch name via companyMap lookup, displays "—" for missing data).
     - **Loading Pattern**: Two-stage approach - instant DB view + manual API load with automatic pagination and SSE progress updates. For multi-branch loads, progress aggregates across all companies with detailed per-branch tracking.
-    - **Error Handling**: Robust SSE error propagation with toast notifications, staff data loading with retry logic (2 attempts), graceful fallback to "—" for missing administrator data
+    - **Error Handling**: Robust SSE error propagation with toast notifications, multi-branch staff loading with Promise.allSettled for resilience, graceful fallback to "—" for missing administrator data
     - **Caching**: PostgreSQL storage with batch upserts (`onConflictDoUpdate`), same predicate-based cache invalidation as bookings, staff data cached for 5 minutes
     - **Navigation**: Accessible via sidebar item "Продажи" with ShoppingBag icon
     - **Previously Tested**: Incorrect endpoints `/sale`, `/storage_sale`, `/transactions` (singular) returned 404 or incompatible data
