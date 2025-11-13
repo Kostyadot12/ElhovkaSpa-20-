@@ -429,6 +429,29 @@ export class YClientsService {
     }
   }
 
+  async getStaffByCompany(companyId: number): Promise<YClientsApiResponse<Staff[]>> {
+    try {
+      // Ждем получения User Token если еще не готов
+      if (!this.userToken) {
+        console.log("[YClients] Waiting for User Token initialization...");
+        await new Promise(resolve => setTimeout(resolve, 2000));
+      }
+
+      const response = await this.client.get<YClientsApiResponse<Staff[]>>(
+        `/book_staff/${companyId}`,
+        { headers: this.getAuthHeaders() }
+      );
+      return response.data;
+    } catch (error) {
+      console.error(`Error fetching staff from YClients for company ${companyId}:`, error);
+      return {
+        success: false,
+        data: [],
+        meta: { message: `Failed to fetch staff for company ${companyId}` }
+      };
+    }
+  }
+
   async getServices(): Promise<YClientsApiResponse<Service[]>> {
     try {
       // Ждем получения User Token если еще не готов

@@ -481,11 +481,62 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  // Get staff list
+  // Get staff list from all companies
   app.get("/api/staff", async (req, res) => {
     try {
-      const result = await yclientsService.getStaff();
-      res.json(result);
+      // Получаем список всех филиалов
+      const companies = await storage.getCompanies();
+      
+      if (!companies || companies.length === 0) {
+        console.error("[API Staff] No companies found in database");
+        return res.status(502).json({
+          success: false,
+          data: [],
+          meta: { message: "No companies found" },
+        });
+      }
+
+      console.log(`[API Staff] Loading staff from ${companies.length} companies...`);
+
+      // Параллельно загружаем сотрудников со всех филиалов
+      const staffPromises = companies.map(company => 
+        yclientsService.getStaffByCompany(Number(company.id))
+      );
+
+      const staffResponses = await Promise.allSettled(staffPromises);
+
+      // Объединяем результаты и убираем дубликаты по ID
+      const staffMap = new Map();
+      let successCount = 0;
+      let failCount = 0;
+
+      staffResponses.forEach((result, index) => {
+        if (result.status === 'fulfilled' && result.value.success && result.value.data) {
+          result.value.data.forEach(staff => {
+            if (!staffMap.has(staff.id)) {
+              staffMap.set(staff.id, staff);
+            }
+          });
+          console.log(`[API Staff] Company ${companies[index].id}: ${result.value.data.length} staff members`);
+          successCount++;
+        } else {
+          const reason = result.status === 'rejected' ? result.reason : 'API returned no data';
+          console.warn(`[API Staff] Failed to load staff for company ${companies[index].id}:`, reason);
+          failCount++;
+        }
+      });
+
+      const allStaff = Array.from(staffMap.values());
+      console.log(`[API Staff] Total unique staff: ${allStaff.length} (${successCount}/${companies.length} companies succeeded)`);
+
+      res.json({
+        success: true,
+        data: allStaff,
+        meta: { 
+          total_count: allStaff.length,
+          message: `Loaded from ${successCount}/${companies.length} companies`
+        },
+      });
     } catch (error: any) {
       console.error("Error in /api/staff:", error);
       res.status(502).json({
