@@ -2,43 +2,12 @@ import { useQuery } from "@tanstack/react-query";
 import { StatCard } from "@/components/stat-card";
 import { StatsLoadingSkeleton } from "@/components/loading-skeleton";
 import { EmptyState } from "@/components/empty-state";
-import { Calendar as CalendarIcon, Users, TrendingUp, Banknote, ShoppingBag } from "lucide-react";
+import { Users, TrendingUp, Banknote, ShoppingBag } from "lucide-react";
 import { useState } from "react";
-import { Button } from "@/components/ui/button";
-import { Calendar } from "@/components/ui/calendar";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { format } from "date-fns";
-import { ru } from "date-fns/locale";
-
-// Helper: форматировать дату для API (YYYY-MM-DD)
-function formatDateForAPI(date: Date): string {
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, '0');
-  const day = String(date.getDate()).padStart(2, '0');
-  return `${year}-${month}-${day}`;
-}
-
-// Helper: получить начало недели (понедельник)
-function getWeekStart(date: Date): Date {
-  const d = new Date(date);
-  const day = d.getDay();
-  const diff = day === 0 ? -6 : 1 - day; // Понедельник
-  d.setDate(d.getDate() + diff);
-  d.setHours(0, 0, 0, 0);
-  return d;
-}
-
-// Helper: получить конец недели (воскресенье)
-function getWeekEnd(date: Date): Date {
-  const d = new Date(date);
-  const day = d.getDay();
-  const diff = day === 0 ? 0 : 7 - day; // Воскресенье
-  d.setDate(d.getDate() + diff);
-  d.setHours(23, 59, 59, 999);
-  return d;
-}
+import { DateRangeSelector } from "@/components/date-range-selector";
+import { DateRange, DatePreset, DATE_PRESETS, formatDateForAPI } from "@/lib/date-utils";
 
 // Helper: форматировать валюту
 function formatCurrency(amount: number): string {
@@ -77,14 +46,14 @@ interface StaffResponse {
 }
 
 export default function AdminAnalytics() {
-  // По умолчанию - текущая неделя
-  const now = new Date();
-  const [startDate, setStartDate] = useState<Date>(getWeekStart(now));
-  const [endDate, setEndDate] = useState<Date>(getWeekEnd(now));
+  // По умолчанию - этот месяц
+  const thisMonthPreset = DATE_PRESETS.find(p => p.value === "this-month");
+  const [dateRange, setDateRange] = useState<DateRange>(thisMonthPreset?.getRange() || { from: new Date(), to: new Date() });
+  const [selectedPreset, setSelectedPreset] = useState<DatePreset>("this-month");
 
   // Загрузить аналитику
-  const startDateStr = formatDateForAPI(startDate);
-  const endDateStr = formatDateForAPI(endDate);
+  const startDateStr = formatDateForAPI(dateRange.from);
+  const endDateStr = formatDateForAPI(dateRange.to);
   
   const { data: analyticsResponse, isLoading, error } = useQuery<AdminSalesResponse>({
     queryKey: [`/api/admin-analytics/sales?start_date=${startDateStr}&end_date=${endDateStr}`],
@@ -110,24 +79,10 @@ export default function AdminAnalytics() {
   const totalRevenue = adminList.reduce((sum, admin) => sum + admin.totalRevenue, 0);
   const avgCheck = totalSales > 0 ? totalRevenue / totalSales : 0;
 
-  // Preset кнопки для быстрого выбора периода
-  const handleThisWeek = () => {
-    setStartDate(getWeekStart(now));
-    setEndDate(getWeekEnd(now));
-  };
-
-  const handleLastWeek = () => {
-    const lastWeek = new Date(now);
-    lastWeek.setDate(now.getDate() - 7);
-    setStartDate(getWeekStart(lastWeek));
-    setEndDate(getWeekEnd(lastWeek));
-  };
-
-  const handleThisMonth = () => {
-    const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
-    const monthEnd = new Date(now.getFullYear(), now.getMonth() + 1, 0, 23, 59, 59, 999);
-    setStartDate(monthStart);
-    setEndDate(monthEnd);
+  // Handler для изменения диапазона дат
+  const handleDateRangeChange = (range: DateRange, preset?: DatePreset) => {
+    setDateRange(range);
+    setSelectedPreset(preset || "custom");
   };
 
   return (
@@ -141,88 +96,13 @@ export default function AdminAnalytics() {
       </div>
 
       {/* Date Range Selector */}
-      <div className="flex flex-wrap gap-2 items-center">
-        <div className="flex gap-2 items-center">
-          <span className="text-sm text-muted-foreground">Период:</span>
-          
-          {/* Start Date */}
-          <Popover>
-            <PopoverTrigger asChild>
-              <Button 
-                variant="outline" 
-                size="default"
-                data-testid="button-select-start-date"
-              >
-                <CalendarIcon className="mr-2 h-4 w-4" />
-                {format(startDate, "d MMM yyyy", { locale: ru })}
-              </Button>
-            </PopoverTrigger>
-            <PopoverContent className="w-auto p-0" align="start">
-              <Calendar
-                mode="single"
-                selected={startDate}
-                onSelect={(date) => date && setStartDate(date)}
-                locale={ru}
-                disabled={(date) => date > endDate}
-                data-testid="calendar-start-date"
-              />
-            </PopoverContent>
-          </Popover>
-
-          <span className="text-sm text-muted-foreground">—</span>
-
-          {/* End Date */}
-          <Popover>
-            <PopoverTrigger asChild>
-              <Button 
-                variant="outline" 
-                size="default"
-                data-testid="button-select-end-date"
-              >
-                <CalendarIcon className="mr-2 h-4 w-4" />
-                {format(endDate, "d MMM yyyy", { locale: ru })}
-              </Button>
-            </PopoverTrigger>
-            <PopoverContent className="w-auto p-0" align="start">
-              <Calendar
-                mode="single"
-                selected={endDate}
-                onSelect={(date) => date && setEndDate(date)}
-                locale={ru}
-                disabled={(date) => date < startDate}
-                data-testid="calendar-end-date"
-              />
-            </PopoverContent>
-          </Popover>
-        </div>
-
-        {/* Quick Select Buttons */}
-        <div className="flex gap-2">
-          <Button 
-            variant="outline" 
-            size="sm" 
-            onClick={handleThisWeek}
-            data-testid="button-this-week"
-          >
-            Эта неделя
-          </Button>
-          <Button 
-            variant="outline" 
-            size="sm" 
-            onClick={handleLastWeek}
-            data-testid="button-last-week"
-          >
-            Прошлая неделя
-          </Button>
-          <Button 
-            variant="outline" 
-            size="sm" 
-            onClick={handleThisMonth}
-            data-testid="button-this-month"
-          >
-            Этот месяц
-          </Button>
-        </div>
+      <div className="flex items-center gap-2">
+        <span className="text-sm text-muted-foreground">Период:</span>
+        <DateRangeSelector
+          value={dateRange}
+          onChange={handleDateRangeChange}
+          selectedPreset={selectedPreset}
+        />
       </div>
 
       {/* Loading State */}

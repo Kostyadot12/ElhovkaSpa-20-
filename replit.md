@@ -37,11 +37,17 @@ The application employs a modular, component-based architecture, ensuring a clea
 - **Booking Statuses**: Supports YClients' `waiting`, `attended`, `no-show`, and `confirmed` statuses, with past `waiting` records automatically converted to `no-show`.
 - **Payment Types**: Categorizes bookings as `cash`, `subscription`, `mixed`, or `unpaid`. Revenue calculations exclude `unpaid` bookings.
 - **Unpaid Tracking**: Displays counts and total debt for unpaid bookings, with UI highlighting and filtering options.
-- **Administrator Analytics**: Tracks administrator effectiveness in selling subscriptions using the `masterId` from `goodsTransactions`.
-    - **Key Distinction**: `staff_id` (service master), `created_user_id` (booking creator), `master_id` (administrator who sold the item/subscription). Analytics rely on `goodsTransactions.masterId`.
-    - **Goods Transactions**: Automatically extracted from the `goods_transactions` array within booking records (no separate API endpoint). Critical API limitation: YClients only provides subscription USAGE records (negative `amount`), not sales. System displays usage statistics with administrator attribution via `masterId`.
-    - **Metrics**: Includes "Potential" (cash clients without subscriptions), subscription usage tracking, unique abonements, and average visit cost.
-    - **UI**: Date range selector, summary cards, and a revenue-ranked table.
+- **Administrator Analytics**: Tracks administrator effectiveness in selling subscriptions using ACTUAL sales data from the `/storages/transactions` endpoint.
+    - **Data Source**: Uses `/api/admin-analytics/sales` endpoint which aggregates from the `sales` table, filtering by `isSubscription=true`, positive costs, valid `masterId`, and non-zero amounts
+    - **Key Distinction**: `staff_id` (service master), `created_user_id` (booking creator), `master_id` (administrator who sold the item/subscription). Analytics rely on actual sales data via `masterId` field.
+    - **Amount Handling**: YClients represents sales as stock outflows (negative `amount`), system applies `Math.abs()` for all calculations
+    - **Metrics Displayed**: 
+        - Number of administrators with subscription sales
+        - Total subscriptions sold (count)
+        - Total revenue from subscription sales
+        - Average check per subscription
+    - **UI**: Modern DateRangeSelector component (same as products-sales page) with 6 presets + custom range option, 4 summary cards, and simplified revenue-ranked table (Администратор, Продано, Выручка, Средний чек)
+    - **Removed Features**: Legacy booking-based analytics (Potential, Conversion, Unique abonements), SSE "load from API" button (data loaded via products-sales page)
 - **Date Range Analysis**: Flexible date range selection with presets and a custom calendar, automatically recalculating all statistics. Phone numbers are masked for privacy.
 - **Sales Tracking (Products & Subscriptions)**: Full-featured sales tracking using YClients `/storages/transactions` endpoint to track ACTUAL PURCHASES of products and subscriptions.
     - **Correct Endpoint**: `/storages/transactions/{companyId}` (note: "storages" plural, not "storage")
