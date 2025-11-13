@@ -250,7 +250,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
                 percentage: overallPercentage,
                 currentPage: data.currentPage,
                 currentCompany: company.publicTitle || company.title,
-                companiesProcessed: processedCompanies,
+                companiesProcessed: processedCompanies + 1,
                 companiesTotal: companies.length,
               };
               res.write(`data: ${JSON.stringify(message)}\n\n`);
