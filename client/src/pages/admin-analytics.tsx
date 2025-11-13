@@ -49,6 +49,8 @@ interface StaffResponse {
 interface Company {
   id: number;
   title: string;
+  publicTitle?: string;
+  shortTitle?: string;
 }
 
 interface CompaniesResponse {
@@ -96,7 +98,7 @@ export default function AdminAnalytics() {
   const companyMap = new Map<number, string>();
   if (companiesResponse?.data) {
     for (const company of companiesResponse.data) {
-      companyMap.set(company.id, company.title);
+      companyMap.set(company.id, company.shortTitle || company.publicTitle || company.title);
     }
   }
 

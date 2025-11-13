@@ -54,14 +54,14 @@ export default function ProductsSales() {
   // Загрузить список филиалов (компаний)
   const { data: companiesResponse, isLoading: isLoadingCompanies } = useQuery<{
     success: boolean;
-    data: Array<{ id: number; title: string; publicTitle: string; city: string }>;
+    data: Array<{ id: number; title: string; publicTitle?: string; shortTitle?: string; city: string }>;
   }>({
     queryKey: ['/api/companies'],
     staleTime: 1000 * 60 * 10, // 10 minutes
   });
 
   const companies = companiesResponse?.data || [];
-  const companyMap = new Map(companies.map(c => [c.id, c.publicTitle || c.title]));
+  const companyMap = new Map(companies.map(c => [c.id, c.shortTitle || c.publicTitle || c.title]));
 
   const { data: salesResponse, isLoading } = useQuery<{
     success: boolean;
@@ -248,7 +248,7 @@ export default function ProductsSales() {
             <SelectItem value="all">Все филиалы</SelectItem>
             {companies.map((company) => (
               <SelectItem key={company.id} value={company.id.toString()}>
-                {company.publicTitle || company.title}
+                {company.shortTitle || company.publicTitle || company.title}
               </SelectItem>
             ))}
           </SelectContent>
