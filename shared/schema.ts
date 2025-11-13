@@ -132,6 +132,7 @@ export const companies = pgTable("companies", {
   id: integer("id").primaryKey(), // ID компании из YClients
   title: text("title").notNull(), // Полное название
   publicTitle: text("public_title"), // Публичное название (короткое)
+  shortTitle: text("short_title"), // Короткое название для UI (например, "Петровка", "Сайкина")
   city: text("city"), // Город
   address: text("address"), // Адрес
   phone: text("phone"), // Основной телефон
