@@ -8,27 +8,34 @@ import { BookingFilters } from "@shared/schema";
 /**
  * Извлекает короткое название филиала из полного названия
  * Примеры:
- * "Миссис Лазер Петровка метро Технопарк" → "Петровка"
- * "Миссис Лазер Сайкина метро Технопарк" → "Сайкина"
- * "Миссис Лазер Санкт-Петербург Пл.Восстания" → "Пл.Восстания"
+ * "Миссис Лазер (Петровка) метро Трубная" → "Петровка"
+ * "Миссис лазер (Сайкина) метро Технопарк" → "Сайкина"
+ * "Миссис Лазер (м. Пл.Восстания)" → "Пл.Восстания"
  */
 function extractShortTitle(fullTitle: string): string {
-  let normalized = fullTitle.trim();
+  const normalized = fullTitle.trim();
   
-  // Удаляем префикс бренда (кириллица и латиница)
-  normalized = normalized.replace(/^(миссис\s+лазер|missis\s+laser)\s+/i, '');
+  // Сначала ищем текст в круглых скобках - это самое короткое название
+  const parenthesesMatch = normalized.match(/\(([^)]+)\)/);
+  if (parenthesesMatch) {
+    let shortTitle = parenthesesMatch[1].trim();
+    // Убираем префикс "м." если есть
+    shortTitle = shortTitle.replace(/^м\.\s*/i, '');
+    return shortTitle;
+  }
   
-  // Находим текст до известных суффиксов (метро, ТРЦ, ТРК, скобки, запятые)
-  // Разрешаем буквы, цифры, дефисы, точки, пробелы
-  const suffixMatch = normalized.match(/^([а-яА-ЯёЁa-zA-Z0-9\s\-\.]+?)(?:\s+(?:метро|трц|трк|м\.)|\(|,|$)/i);
+  // Если скобок нет, удаляем префикс бренда
+  let cleaned = normalized.replace(/^(миссис\s+лазер|missis\s+laser)\s+/i, '');
+  
+  // Находим текст до известных суффиксов (метро, ТРЦ, ТРК, запятые)
+  const suffixMatch = cleaned.match(/^([а-яА-ЯёЁa-zA-Z0-9\s\-\.]+?)(?:\s+(?:метро|трц|трк|м\.|г\.)|,|$)/i);
   
   if (suffixMatch) {
     return suffixMatch[1].trim();
   }
   
-  // Fallback: берем первое слово/фразу до пробела или возвращаем нормализованную версию
-  const firstWord = normalized.split(/\s{2,}/)[0].trim();
-  return firstWord || fullTitle;
+  // Fallback: возвращаем очищенную версию
+  return cleaned || fullTitle;
 }
 
 // Rate limiters for different endpoint types
