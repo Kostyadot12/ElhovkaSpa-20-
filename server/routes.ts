@@ -2,7 +2,6 @@ import type { Express } from "express";
 import { createServer, type Server } from "http";
 import rateLimit from "express-rate-limit";
 import { yclientsService } from "./yclients-service";
-import { adminAnalyticsService } from "./admin-analytics-service";
 import { storage } from "./storage";
 import { BookingFilters } from "@shared/schema";
 
@@ -607,8 +606,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  // Get admin analytics - эффективность администраторов в продаже абонементов
-  app.get("/api/admin-analytics", costlyLimiter, async (req, res) => {
+  // Get admin sales analytics - администраторы с фактическими продажами абонементов
+  app.get("/api/admin-analytics/sales", costlyLimiter, async (req, res) => {
     try {
       const startDate = req.query.start_date as string | undefined;
       const endDate = req.query.end_date as string | undefined;
@@ -632,13 +631,85 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const startTimestamp = Math.floor(new Date(startDate).getTime() / 1000);
       const endTimestamp = Math.floor(new Date(endDate + " 23:59:59").getTime() / 1000);
 
-      const analytics = await adminAnalyticsService.getAdminAnalytics(startTimestamp, endTimestamp);
-      res.json(analytics);
+      console.log(`[API Admin Sales] Fetching subscription sales from ${startDate} to ${endDate}`);
+
+      // Получаем все продажи за период
+      const allSales = await storage.getSales({
+        startDate: startTimestamp,
+        endDate: endTimestamp,
+      });
+
+      // Фильтруем только абонементы с валидным masterId и положительным количеством
+      // Исключаем возвраты (negative amount) и zero-amount записи
+      const subscriptionSales = allSales.filter(sale => 
+        sale.isSubscription && 
+        sale.masterId && 
+        sale.masterId > 0 &&
+        sale.cost != null &&
+        sale.cost > 0 &&
+        sale.amount != null &&
+        sale.amount > 0  // Только положительные продажи, исключаем возвраты
+      );
+
+      console.log(`[API Admin Sales] Found ${subscriptionSales.length} subscription sales`);
+
+      // Группируем по masterId и вычисляем метрики
+      const adminStats = new Map<number, {
+        masterId: number;
+        count: number;
+        totalRevenue: number;
+      }>();
+
+      for (const sale of subscriptionSales) {
+        const masterId = sale.masterId!;
+        const amount = sale.amount!; // Уже проверено в фильтре
+        const cost = sale.cost!; // Уже проверено в фильтре
+        const revenue = cost * amount;
+
+        if (!adminStats.has(masterId)) {
+          adminStats.set(masterId, {
+            masterId,
+            count: 0,
+            totalRevenue: 0,
+          });
+        }
+
+        const stats = adminStats.get(masterId)!;
+        stats.count += amount;
+        stats.totalRevenue += revenue;
+      }
+
+      // Преобразуем в массив и вычисляем средний чек
+      const adminList = Array.from(adminStats.values()).map(admin => ({
+        masterId: admin.masterId,
+        count: admin.count,
+        totalRevenue: admin.totalRevenue,
+        averageCheck: admin.count > 0 ? admin.totalRevenue / admin.count : 0,
+      }));
+
+      // Сортируем по выручке (от большего к меньшему)
+      adminList.sort((a, b) => b.totalRevenue - a.totalRevenue);
+
+      console.log(`[API Admin Sales] Aggregated data for ${adminList.length} administrators`);
+
+      res.json({
+        success: true,
+        data: adminList,
+        meta: {
+          total_admins: adminList.length,
+          total_sales: subscriptionSales.length,
+          date_range: {
+            start_date: startDate,
+            end_date: endDate,
+          },
+        },
+      });
     } catch (error: any) {
-      console.error("Error in /api/admin-analytics:", error);
+      console.error("Error in /api/admin-analytics/sales:", error);
       res.status(500).json({
         success: false,
-        message: error.message || "Failed to calculate admin analytics",
+        data: [],
+        message: error.message || "Failed to calculate admin sales analytics",
       });
     }
   });
