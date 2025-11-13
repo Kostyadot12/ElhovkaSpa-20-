@@ -229,25 +229,6 @@ export default function ProductsSales() {
         <p className="text-muted-foreground">
           Статистика фактических покупок товаров и абонементов
         </p>
-        <Card className="mt-4 bg-blue-50 dark:bg-blue-950/20 border-blue-200 dark:border-blue-800">
-          <CardContent className="pt-4">
-            <div className="flex gap-3">
-              <AlertCircle className="h-5 w-5 text-blue-600 dark:text-blue-400 flex-shrink-0 mt-0.5" />
-              <div className="space-y-2 text-sm">
-                <p className="font-semibold text-blue-900 dark:text-blue-100">
-                  Источник данных
-                </p>
-                <p className="text-blue-800 dark:text-blue-200">
-                  Данные загружаются из endpoint <code className="px-1.5 py-0.5 bg-blue-100 dark:bg-blue-900 rounded">/storages/transactions</code> YClients API.
-                  Показываются только продажи товаров с cost {'>'} 0, исключая MULTICARD.
-                </p>
-                <p className="text-blue-700 dark:text-blue-300 text-xs">
-                  Загрузка: пагинация по 500 записей, rate limit 5 запросов/сек. Данные кэшируются в БД для быстрого просмотра.
-                </p>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
       </div>
 
       <div className="flex items-center gap-3 flex-wrap">
