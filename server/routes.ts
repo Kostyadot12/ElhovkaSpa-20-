@@ -5,6 +5,32 @@ import { yclientsService } from "./yclients-service";
 import { storage } from "./storage";
 import { BookingFilters } from "@shared/schema";
 
+/**
+ * Извлекает короткое название филиала из полного названия
+ * Примеры:
+ * "Миссис Лазер Петровка метро Технопарк" → "Петровка"
+ * "Миссис Лазер Сайкина метро Технопарк" → "Сайкина"
+ * "Миссис Лазер Санкт-Петербург Пл.Восстания" → "Пл.Восстания"
+ */
+function extractShortTitle(fullTitle: string): string {
+  let normalized = fullTitle.trim();
+  
+  // Удаляем префикс бренда (кириллица и латиница)
+  normalized = normalized.replace(/^(миссис\s+лазер|missis\s+laser)\s+/i, '');
+  
+  // Находим текст до известных суффиксов (метро, ТРЦ, ТРК, скобки, запятые)
+  // Разрешаем буквы, цифры, дефисы, точки, пробелы
+  const suffixMatch = normalized.match(/^([а-яА-ЯёЁa-zA-Z0-9\s\-\.]+?)(?:\s+(?:метро|трц|трк|м\.)|\(|,|$)/i);
+  
+  if (suffixMatch) {
+    return suffixMatch[1].trim();
+  }
+  
+  // Fallback: берем первое слово/фразу до пробела или возвращаем нормализованную версию
+  const firstWord = normalized.split(/\s{2,}/)[0].trim();
+  return firstWord || fullTitle;
+}
+
 // Rate limiters for different endpoint types
 const generalLimiter = rateLimit({
   windowMs: 60 * 1000, // 1 minute
@@ -767,17 +793,21 @@ export async function registerRoutes(app: Express): Promise<Server> {
           
           if (companyData) {
             // Нормализуем данные для вставки
+            const fullTitle = companyData.title || '';
+            const shortTitle = extractShortTitle(fullTitle);
+            
             await storage.upsertCompany({
               id: companyData.id,
-              title: companyData.title || '',
-              publicTitle: companyData.public_title || companyData.title || '',
+              title: fullTitle,
+              publicTitle: companyData.public_title || fullTitle,
+              shortTitle: shortTitle,
               city: companyData.city || null,
               address: companyData.address || null,
               phone: companyData.phone || (companyData.phones?.[0]) || null,
             });
             
             results.success.push(companyId);
-            console.log(`[API Companies] Synced company ${companyId}: ${companyData.public_title || companyData.title}`);
+            console.log(`[API Companies] Synced company ${companyId}: ${companyData.public_title || companyData.title} (short: ${shortTitle})`);
           } else {
             results.failed.push({
               id: companyId,
