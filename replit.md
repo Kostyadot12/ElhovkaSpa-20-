@@ -78,12 +78,16 @@ The application employs a modular, component-based architecture, ensuring a clea
     - **Navigation**: Accessible via sidebar item "Продажи" with ShoppingBag icon
     - **Previously Tested**: Incorrect endpoints `/sale`, `/storage_sale`, `/transactions` (singular) returned 404 or incompatible data
 - **Multi-Branch Company Management**: System tracks all 8 clinic branches across Russia with complete branch information stored in PostgreSQL.
-    - **Database Schema**: `companies` table with id (integer, PK), title, public_title, city, address, phone, updated_at
+    - **Database Schema**: `companies` table with id (integer, PK), title, public_title, short_title, city, address, phone, updated_at
+    - **Short Names**: Concise branch names extracted from full titles for UI display (e.g., "Петровка" instead of "Миссис Лазер (Петровка) метро Трубная")
+        - **Extraction Logic**: `extractShortTitle()` function extracts text from parentheses, removes "м." prefix, falls back to brand prefix removal
+        - **Display**: All UI components use `shortTitle || publicTitle || title` fallback pattern for consistent display
+        - **Examples**: Петровка, Сайкина, Пл.Восстания, Горьковская, Казань, Уфа, Тверь
     - **Branches**: 8 locations - Moscow (Петровка, Сайкина, Ростокино), St. Petersburg (Пл.Восстания, Горьковская), Казань, Уфа, Тверь
     - **YClients Integration**: Uses `/api/v1/company/{companyId}` endpoint to fetch branch details (name, city, address, phone)
     - **API Endpoints**: 
         - GET `/api/companies` - Returns list of all branches from database with metadata count
-        - POST `/api/companies/sync` - Syncs all 8 branches from YClients API to database with per-branch error handling
+        - POST `/api/companies/sync` - Syncs all 8 branches from YClients API to database with per-branch error handling, generates short_title
     - **Storage Layer**: IStorage methods: `getCompanies()`, `getCompanyById(id)`, `upsertCompany(data)` using Drizzle `onConflictDoUpdate`
     - **Error Handling**: Per-company try/catch in sync operation with aggregate success/failure reporting
     - **Company IDs**: 387989, 430265, 231157, 341734, 291422, 524700, 524702, 1343763

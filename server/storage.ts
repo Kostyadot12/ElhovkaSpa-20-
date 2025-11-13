@@ -520,6 +520,7 @@ export class DbStorage implements IStorage {
         set: {
           title: sql`excluded.title`,
           publicTitle: sql`excluded.public_title`,
+          shortTitle: sql`excluded.short_title`,
           city: sql`excluded.city`,
           address: sql`excluded.address`,
           phone: sql`excluded.phone`,
