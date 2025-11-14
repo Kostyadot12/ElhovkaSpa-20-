@@ -2,12 +2,15 @@ import { useQuery } from "@tanstack/react-query";
 import { StatCard } from "@/components/stat-card";
 import { StatsLoadingSkeleton } from "@/components/loading-skeleton";
 import { EmptyState } from "@/components/empty-state";
-import { Users, TrendingUp, Banknote, ShoppingBag } from "lucide-react";
+import { Users, TrendingUp, Banknote, ShoppingBag, Download } from "lucide-react";
 import { useState } from "react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { DateRangeSelector } from "@/components/date-range-selector";
 import { DateRange, DatePreset, DATE_PRESETS, formatDateForAPI } from "@/lib/date-utils";
+import { Button } from "@/components/ui/button";
+import { useSalesLoader } from "@/hooks/use-sales-loader";
+import { LoadProgressCard } from "@/components/load-progress-card";
 
 // Helper: форматировать валюту
 function formatCurrency(amount: number): string {
@@ -69,7 +72,12 @@ export default function AdminAnalytics() {
   const endDateStr = formatDateForAPI(dateRange.to);
   
   const { data: analyticsResponse, isLoading, error } = useQuery<AdminSalesResponse>({
-    queryKey: [`/api/admin-analytics/sales?start_date=${startDateStr}&end_date=${endDateStr}`],
+    queryKey: ['/api/admin-analytics/sales', startDateStr, endDateStr],
+    queryFn: async () => {
+      const response = await fetch(`/api/admin-analytics/sales?start_date=${startDateStr}&end_date=${endDateStr}`);
+      if (!response.ok) throw new Error('Failed to fetch admin analytics');
+      return response.json();
+    },
   });
 
   // Загрузить staff для получения имен и филиалов
@@ -115,6 +123,13 @@ export default function AdminAnalytics() {
     setSelectedPreset(preset || "custom");
   };
 
+  // Используем хук для загрузки данных с API
+  const { loadFromApi, isLoading: isLoadingFromApi, loadProgress } = useSalesLoader({
+    startDate: startDateStr,
+    endDate: endDateStr,
+    invalidateKeys: ['/api/admin-analytics/sales', '/api/sales'],
+  });
+
   return (
     <div className="space-y-6 p-6">
       {/* Header */}
@@ -125,15 +140,30 @@ export default function AdminAnalytics() {
         </p>
       </div>
 
-      {/* Date Range Selector */}
-      <div className="flex items-center gap-2">
-        <span className="text-sm text-muted-foreground">Период:</span>
+      {/* Date Range Selector and Load Button */}
+      <div className="flex items-center gap-3 flex-wrap">
         <DateRangeSelector
           value={dateRange}
           onChange={handleDateRangeChange}
           selectedPreset={selectedPreset}
         />
+        <Button
+          onClick={() => loadFromApi()}
+          disabled={isLoadingFromApi}
+          data-testid="button-load-admin-sales"
+        >
+          <Download className="mr-2 h-4 w-4" />
+          {isLoadingFromApi ? 'Загрузка...' : 'Загрузить с API'}
+        </Button>
       </div>
+
+      {/* Loading Progress */}
+      {loadProgress && (
+        <LoadProgressCard 
+          progress={loadProgress}
+          testId="progress-load-admin-sales"
+        />
+      )}
 
       {/* Loading State */}
       {isLoading && <StatsLoadingSkeleton />}

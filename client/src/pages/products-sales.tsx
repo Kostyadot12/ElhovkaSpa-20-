@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useQuery, useMutation } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { StatCard } from "@/components/stat-card";
 import { StatsLoadingSkeleton, TableLoadingSkeleton } from "@/components/loading-skeleton";
 import { EmptyState } from "@/components/empty-state";
@@ -10,13 +10,12 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { Progress } from "@/components/ui/progress";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { format } from "date-fns";
 import { ru } from "date-fns/locale";
 import { DateRange, DatePreset, DATE_PRESETS, formatDateForAPI } from "@/lib/date-utils";
-import { queryClient } from "@/lib/queryClient";
-import { useToast } from "@/hooks/use-toast";
+import { useSalesLoader } from "@/hooks/use-sales-loader";
+import { LoadProgressCard } from "@/components/load-progress-card";
 
 export default function ProductsSales() {
   const lastMonthPreset = DATE_PRESETS.find(p => p.value === "last-month");
@@ -24,19 +23,17 @@ export default function ProductsSales() {
   const [selectedPreset, setSelectedPreset] = useState<DatePreset>("last-month");
   const [selectedMasterId, setSelectedMasterId] = useState<string>("all");
   const [selectedCompanyId, setSelectedCompanyId] = useState<string>("all");
-  const [loadProgress, setLoadProgress] = useState<{
-    loaded: number;
-    total: number;
-    percentage: number;
-    currentCompany?: string;
-    companiesProcessed?: number;
-    companiesTotal?: number;
-  } | null>(null);
-  
-  const { toast } = useToast();
 
   const startDateFormatted = formatDateForAPI(dateRange.from);
   const endDateFormatted = formatDateForAPI(dateRange.to);
+
+  // Используем хук для загрузки данных с API
+  const { loadFromApi, isLoading: isLoadingFromApi, loadProgress } = useSalesLoader({
+    startDate: startDateFormatted,
+    endDate: endDateFormatted,
+    companyId: selectedCompanyId,
+    invalidateKeys: ['/api/sales'],
+  });
 
   // Загрузить список сотрудников
   const { data: staffResponse, isLoading: isLoadingStaff } = useQuery<{
@@ -84,118 +81,6 @@ export default function ProductsSales() {
   });
 
   const sales = salesResponse?.data || [];
-
-
-  // Мутация для загрузки данных с API (с пагинацией и SSE для прогресса)
-  const loadFromApiMutation = useMutation({
-    mutationFn: async () => {
-      console.log('[ProductsSales] Starting SSE load...', { startDateFormatted, endDateFormatted, selectedCompanyId });
-      const requestBody: Record<string, string> = {
-        start_date: startDateFormatted,
-        end_date: endDateFormatted,
-      };
-      if (selectedCompanyId !== "all") {
-        requestBody.company_id = selectedCompanyId;
-      }
-      return new Promise((resolve, reject) => {
-        fetch('/api/sales/load-range', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify(requestBody),
-        })
-          .then(response => {
-            console.log('[ProductsSales] SSE response received:', response.status, response.statusText);
-            if (!response.ok) {
-              throw new Error(`Failed to start loading: ${response.status} ${response.statusText}`);
-            }
-
-            const reader = response.body?.getReader();
-            const decoder = new TextDecoder();
-
-            if (!reader) {
-              reject(new Error('No response body'));
-              return;
-            }
-
-            const processStream = async () => {
-              let buffer = '';
-              
-              try {
-                while (true) {
-                  const { done, value } = await reader.read();
-                  if (done) {
-                    console.log('[ProductsSales] SSE stream ended');
-                    break;
-                  }
-
-                  buffer += decoder.decode(value, { stream: true });
-                  
-                  let newlineIndex;
-                  while ((newlineIndex = buffer.indexOf('\n')) !== -1) {
-                    const line = buffer.slice(0, newlineIndex).trim();
-                    buffer = buffer.slice(newlineIndex + 1);
-
-                    if (line.startsWith('data: ')) {
-                      try {
-                        const data = JSON.parse(line.slice(6));
-                        console.log('[ProductsSales] SSE event received:', data);
-
-                        if (data.type === 'progress') {
-                          setLoadProgress({
-                            loaded: data.loaded,
-                            total: data.total,
-                            percentage: data.percentage,
-                            currentCompany: data.currentCompany,
-                            companiesProcessed: data.companiesProcessed,
-                            companiesTotal: data.companiesTotal,
-                          });
-                        } else if (data.type === 'complete') {
-                          setLoadProgress(null);
-                          resolve(data);
-                        } else if (data.type === 'error') {
-                          console.error('[ProductsSales] SSE error received:', data.message);
-                          setLoadProgress(null);
-                          reject(new Error(data.message || 'Failed to load sales'));
-                        }
-                      } catch (parseError) {
-                        console.error('[ProductsSales] Failed to parse SSE message:', line, parseError);
-                      }
-                    }
-                  }
-                }
-              } catch (error) {
-                console.error('[ProductsSales] Stream processing error:', error);
-                setLoadProgress(null);
-                reject(error);
-              }
-            };
-
-            processStream();
-          })
-          .catch(error => {
-            console.error('[ProductsSales] Fetch error:', error);
-            setLoadProgress(null);
-            reject(error);
-          });
-      });
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: [`/api/sales`] });
-      toast({
-        title: "Загрузка завершена",
-        description: "Продажи успешно загружены из API",
-      });
-    },
-    onError: (error: Error) => {
-      toast({
-        title: "Ошибка загрузки",
-        description: error.message || "Не удалось загрузить продажи",
-        variant: "destructive",
-      });
-    },
-  });
 
   const handleDateRangeChange = (range: DateRange, preset?: DatePreset) => {
     setDateRange(range);
@@ -270,12 +155,12 @@ export default function ProductsSales() {
           </SelectContent>
         </Select>
         <Button
-          onClick={() => loadFromApiMutation.mutate()}
-          disabled={loadFromApiMutation.isPending}
+          onClick={() => loadFromApi()}
+          disabled={isLoadingFromApi}
           data-testid="button-load-sales"
         >
           <Download className="mr-2 h-4 w-4" />
-          {loadFromApiMutation.isPending ? 'Загрузка...' : 'Загрузить с API'}
+          {isLoadingFromApi ? 'Загрузка...' : 'Загрузить с API'}
         </Button>
         <Badge variant="secondary" data-testid="badge-sales-count">
           Продаж: {totalSales}
@@ -283,24 +168,10 @@ export default function ProductsSales() {
       </div>
 
       {loadProgress && (
-        <Card>
-          <CardHeader>
-            <CardTitle>Загрузка данных с YClients API...</CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <Progress value={loadProgress.percentage} data-testid="progress-load-sales" />
-            <div className="text-sm text-muted-foreground text-center space-y-1">
-              {loadProgress.currentCompany && (
-                <div className="font-medium">
-                  Филиал: {loadProgress.currentCompany} ({loadProgress.companiesProcessed}/{loadProgress.companiesTotal})
-                </div>
-              )}
-              <div>
-                Загружено {loadProgress.loaded} из {loadProgress.total} ({loadProgress.percentage.toFixed(0)}%)
-              </div>
-            </div>
-          </CardContent>
-        </Card>
+        <LoadProgressCard 
+          progress={loadProgress}
+          testId="progress-load-sales"
+        />
       )}
 
       {isLoading ? (
