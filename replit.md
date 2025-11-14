@@ -28,6 +28,7 @@ The application employs a modular, component-based architecture, ensuring a clea
 - **Backend**: Express.js, Node.js, PostgreSQL (Neon), Drizzle ORM.
 - **YClients API Integration**: Handles automatic user token acquisition, `Bearer {partner_token}, User {user_token}` authorization, correct date formatting (YYYY-MM-DD for API, Unix for DB), and ISO8601 to Unix timestamp conversion. All monetary values from YClients API are in RUBLES, requiring no division by 100.
 - **Data Loading**: Features a two-stage approach: instant viewing from cache/DB and manual, on-demand loading from API via a "Загрузить с API" button. The backend manages automatic pagination (300 records/page with a 500ms delay). Real-time progress updates are provided via Server-Sent Events (SSE) with a buffered parser. Caching uses predicate-based invalidation, and data is upserted into the database, accounting for Moscow Time (UTC+3) offset and batch upserts for performance.
+- **Reusable SSE Infrastructure**: Shared `useSalesLoader` hook (client/src/hooks/use-sales-loader.ts) encapsulates SSE logic for loading sales data via `/api/sales/load-range` endpoint. Hook accepts dateRange, optional companyId, invalidateKeys array, and success/error messages; returns loadFromApi function, isLoading state, and loadProgress state. Paired with `LoadProgressCard` component for consistent progress UI across products-sales and admin-analytics pages, eliminating ~110 lines of duplicated code.
 - **Caching**: Multi-level strategy: past data served from DB with infinite TTL, current day data updated every 10 minutes based on `updatedAt`. All loaded bookings are saved to DB, and deleted records are filtered. Graceful fallback to DB data occurs if the API is unavailable.
 - **Rate Limiting**: Backend rate limiting (30 req/min general, 10 req/min heavy) with `trust proxy` enabled.
 - **Error Handling**: Robust processing with graceful degradation.
@@ -46,9 +47,11 @@ The application employs a modular, component-based architecture, ensuring a clea
         - Total subscriptions sold (count)
         - Total revenue from subscription sales
         - Average check per subscription
-    - **UI**: Modern DateRangeSelector component (same as products-sales page) with 6 presets + custom range option, 4 summary cards, and simplified revenue-ranked table (Администратор, Филиал, Продано, Выручка, Средний чек)
+    - **UI**: Modern DateRangeSelector component (same as products-sales page) with 6 presets + custom range option, 4 summary cards, simplified revenue-ranked table (Администратор, Филиал, Продано, Выручка, Средний чек), and "Загрузить с API" button with LoadProgressCard for manual data refresh
     - **Branch Display**: Each administrator row shows their branch/company name via staff.company_id field. Backend endpoint /api/staff enhanced to preserve company_id when aggregating staff from all 8 branches using Promise.allSettled with proper company-promise pairing
-    - **Removed Features**: Legacy booking-based analytics (Potential, Conversion, Unique abonements), SSE "load from API" button (data loaded via products-sales page)
+    - **API Loading**: Manual "Загрузить с API" button uses shared `useSalesLoader` hook to load sales from all branches via SSE with real-time progress tracking, automatically invalidating cache after completion
+    - **Query Key Structure**: Uses array format `['/api/admin-analytics/sales', startDateStr, endDateStr]` to enable proper cache invalidation after SSE import
+    - **Removed Features**: Legacy booking-based analytics (Potential, Conversion, Unique abonements)
 - **Date Range Analysis**: Flexible date range selection with presets and a custom calendar, automatically recalculating all statistics. Phone numbers are masked for privacy.
 - **Sales Tracking (Products & Subscriptions)**: Full-featured sales tracking using YClients `/storages/transactions` endpoint to track ACTUAL PURCHASES of products and subscriptions.
     - **Correct Endpoint**: `/storages/transactions/{companyId}` (note: "storages" plural, not "storage")
