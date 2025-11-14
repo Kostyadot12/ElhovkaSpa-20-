@@ -69,11 +69,27 @@ export default function Dashboard() {
   // Получить записи из кэша (БД) за выбранный диапазон дат
   const { startDate, endDate } = getDateRangeTimestamps(dateRange);
   
-  // Добавляем company_id в запрос если выбран конкретный филиал
-  const companyParam = selectedCompanyId !== "all" ? `&company_id=${selectedCompanyId}` : "";
-  
   const { data: bookingsResponse, isLoading: bookingsLoading } = useQuery<YClientsApiResponse<BookingRecord[]>>({
-    queryKey: [`/api/bookings?start_date=${startDate}&end_date=${endDate}&count=1000${companyParam}`],
+    queryKey: ['/api/bookings', startDate, endDate, selectedCompanyId],
+    queryFn: async () => {
+      // Формируем параметры запроса ВНУТРИ queryFn чтобы они обновлялись при изменении selectedCompanyId
+      const queryParams = new URLSearchParams({
+        start_date: startDate,
+        end_date: endDate,
+        count: '1000'
+      });
+      
+      // Добавляем company_id если выбран конкретный филиал
+      if (selectedCompanyId !== "all") {
+        queryParams.append('company_id', selectedCompanyId);
+      }
+      
+      const response = await fetch(`/api/bookings?${queryParams.toString()}`);
+      if (!response.ok) {
+        throw new Error('Failed to fetch bookings');
+      }
+      return response.json();
+    },
   });
 
   const bookings = bookingsResponse?.data || [];
