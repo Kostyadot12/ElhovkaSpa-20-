@@ -195,6 +195,7 @@ export class YClientsService {
           endDate,
           staffId: filters.staffId,
           clientId: filters.clientId,
+          companyId: filters.companyId,
           paymentType: filters.paymentType && filters.paymentType !== 'all' ? filters.paymentType : undefined,
         });
 
@@ -226,6 +227,7 @@ export class YClientsService {
         endDate,
         staffId: filters.staffId,
         clientId: filters.clientId,
+        companyId: filters.companyId,
         paymentType: filters.paymentType && filters.paymentType !== 'all' ? filters.paymentType : undefined,
       });
 
