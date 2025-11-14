@@ -10,6 +10,7 @@ import { Calendar as CalendarIcon, CheckCircle2, Users, CalendarX, Download, Ref
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { format } from "date-fns";
@@ -45,6 +46,7 @@ export default function Dashboard() {
   const [dateRange, setDateRange] = useState<DateRange>(yesterdayPreset?.getRange() || { from: new Date(), to: new Date() });
   const [selectedPreset, setSelectedPreset] = useState<DatePreset>("yesterday");
   const [selectedBooking, setSelectedBooking] = useState<BookingRecord | null>(null);
+  const [selectedCompanyId, setSelectedCompanyId] = useState<string>("all");
   const { toast } = useToast();
 
   // Получить публичную конфигурацию (COMPANY_ID)
@@ -53,13 +55,29 @@ export default function Dashboard() {
   });
   const companyId = configResponse?.data?.companyId || undefined;
 
+  // Загрузить список компаний (филиалов)
+  const { data: companiesResponse } = useQuery<{
+    success: boolean;
+    data: Array<{ id: number; title: string; publicTitle?: string; shortTitle?: string; city: string }>;
+  }>({
+    queryKey: ['/api/companies'],
+    staleTime: 1000 * 60 * 10, // 10 minutes
+  });
+
+  const companies = companiesResponse?.data || [];
+
   // Получить записи из кэша (БД) за выбранный диапазон дат
   const { startDate, endDate } = getDateRangeTimestamps(dateRange);
   const { data: bookingsResponse, isLoading: bookingsLoading } = useQuery<YClientsApiResponse<BookingRecord[]>>({
     queryKey: [`/api/bookings?start_date=${startDate}&end_date=${endDate}&count=1000`],
   });
 
-  const bookings = bookingsResponse?.data || [];
+  const allBookings = bookingsResponse?.data || [];
+
+  // Фильтровать bookings по выбранному филиалу (клиентская фильтрация)
+  const bookings = selectedCompanyId === "all" 
+    ? allBookings 
+    : allBookings.filter(b => b.company_id === parseInt(selectedCompanyId));
 
   // Состояние для прогресса загрузки
   const [loadProgress, setLoadProgress] = useState<{
@@ -255,12 +273,28 @@ export default function Dashboard() {
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-4">
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-3 flex-wrap">
           <DateRangeSelector
             value={dateRange}
             onChange={handleDateRangeChange}
             selectedPreset={selectedPreset}
           />
+          <Select 
+            value={selectedCompanyId} 
+            onValueChange={setSelectedCompanyId}
+          >
+            <SelectTrigger className="w-64" data-testid="select-company">
+              <SelectValue placeholder="Все филиалы" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">Все филиалы</SelectItem>
+              {companies.map((company) => (
+                <SelectItem key={company.id} value={company.id.toString()}>
+                  {company.shortTitle || company.publicTitle || company.title}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
           <Badge variant="secondary" data-testid="badge-loaded-count">
             Записей: {bookings.length}
           </Badge>
