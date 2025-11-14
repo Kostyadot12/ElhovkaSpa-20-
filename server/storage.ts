@@ -40,6 +40,7 @@ export interface IStorage {
     endDate?: number;
     staffId?: number;
     clientId?: number;
+    companyId?: number;
     paymentType?: 'cash' | 'subscription' | 'mixed' | 'unpaid';
   }): Promise<Booking[]>;
   upsertBooking(booking: BookingRecord): Promise<Booking>;
@@ -146,6 +147,7 @@ export class DbStorage implements IStorage {
     endDate?: number;
     staffId?: number;
     clientId?: number;
+    companyId?: number;
     paymentType?: 'cash' | 'subscription' | 'mixed' | 'unpaid';
   }): Promise<Booking[]> {
     const conditions = [];
@@ -164,6 +166,9 @@ export class DbStorage implements IStorage {
     }
     if (filters.clientId) {
       conditions.push(eq(bookings.clientId, filters.clientId));
+    }
+    if (filters.companyId) {
+      conditions.push(eq(bookings.companyId, filters.companyId));
     }
     if (filters.paymentType) {
       conditions.push(eq(bookings.paymentType, filters.paymentType));

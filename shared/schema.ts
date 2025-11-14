@@ -295,6 +295,7 @@ export interface BookingFilters {
   endDate?: string;
   staffId?: number;
   clientId?: number;
+  companyId?: number;
   status?: 'all' | 'waiting' | 'attended' | 'no-show' | 'confirmed';
   paymentType?: 'all' | 'cash' | 'subscription' | 'mixed' | 'unpaid';
   page?: number;

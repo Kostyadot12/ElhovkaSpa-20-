@@ -68,16 +68,15 @@ export default function Dashboard() {
 
   // Получить записи из кэша (БД) за выбранный диапазон дат
   const { startDate, endDate } = getDateRangeTimestamps(dateRange);
+  
+  // Добавляем company_id в запрос если выбран конкретный филиал
+  const companyParam = selectedCompanyId !== "all" ? `&company_id=${selectedCompanyId}` : "";
+  
   const { data: bookingsResponse, isLoading: bookingsLoading } = useQuery<YClientsApiResponse<BookingRecord[]>>({
-    queryKey: [`/api/bookings?start_date=${startDate}&end_date=${endDate}&count=1000`],
+    queryKey: [`/api/bookings?start_date=${startDate}&end_date=${endDate}&count=1000${companyParam}`],
   });
 
-  const allBookings = bookingsResponse?.data || [];
-
-  // Фильтровать bookings по выбранному филиалу (клиентская фильтрация)
-  const bookings = selectedCompanyId === "all" 
-    ? allBookings 
-    : allBookings.filter(b => b.company_id === parseInt(selectedCompanyId));
+  const bookings = bookingsResponse?.data || [];
 
   // Состояние для прогресса загрузки
   const [loadProgress, setLoadProgress] = useState<{
