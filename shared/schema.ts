@@ -38,7 +38,7 @@ export const bookings = pgTable("bookings", {
 // YClients Goods Transactions (продажи товаров/абонементов)
 export const goodsTransactions = pgTable("goods_transactions", {
   id: serial("id").primaryKey(),
-  transactionId: integer("transaction_id").notNull().unique(), // ID из YClients API
+  transactionId: integer("transaction_id"), // ID из YClients API (может быть null)
   bookingId: integer("booking_id").notNull(),
   staffId: integer("staff_id").notNull(), // Мастер, оказывающий услугу
   masterId: integer("master_id"), // АДМИНИСТРАТОР, который продал товар/абонемент

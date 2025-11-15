@@ -363,36 +363,28 @@ export class DbStorage implements IStorage {
   async upsertGoodsTransactions(transactions: InsertGoodsTransaction[]): Promise<GoodsTransaction[]> {
     if (transactions.length === 0) return [];
 
+    // Фильтруем транзакции без transactionId (не можем делать upsert без уникального ключа)
+    const validTransactions = transactions.filter(t => t.transactionId != null);
+    
+    if (validTransactions.length === 0) {
+      console.log('[Goods Transactions] Skipping - all transactions have null transactionId');
+      return [];
+    }
+
+    if (validTransactions.length < transactions.length) {
+      console.log(`[Goods Transactions] Filtered out ${transactions.length - validTransactions.length} transactions with null transactionId`);
+    }
+
     // Insert in batches for better performance
     const batchSize = 100;
     const results: GoodsTransaction[] = [];
 
-    for (let i = 0; i < transactions.length; i += batchSize) {
-      const batch = transactions.slice(i, i + batchSize);
+    for (let i = 0; i < validTransactions.length; i += batchSize) {
+      const batch = validTransactions.slice(i, i + batchSize);
       const batchResults = await db
         .insert(goodsTransactions)
         .values(batch)
-        .onConflictDoUpdate({
-          target: goodsTransactions.transactionId,
-          set: {
-            bookingId: sql`excluded.booking_id`,
-            staffId: sql`excluded.staff_id`,
-            masterId: sql`excluded.master_id`,
-            createdUserId: sql`excluded.created_user_id`,
-            clientId: sql`excluded.client_id`,
-            goodId: sql`excluded.good_id`,
-            title: sql`excluded.title`,
-            cost: sql`excluded.cost`,
-            amount: sql`excluded.amount`,
-            isSubscription: sql`excluded.is_subscription`,
-            isCertificate: sql`excluded.is_certificate`,
-            loyaltyAbonementId: sql`excluded.loyalty_abonement_id`,
-            loyaltyCertificateId: sql`excluded.loyalty_certificate_id`,
-            date: sql`excluded.date`,
-            fullData: sql`excluded.full_data`,
-            updatedAt: new Date(),
-          },
-        })
+        .onConflictDoNothing() // Используем DO NOTHING вместо DO UPDATE потому что transactionId теперь nullable
         .returning();
       
       results.push(...batchResults);
