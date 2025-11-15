@@ -99,6 +99,10 @@ export default function Dashboard() {
     loaded: number;
     total: number;
     percentage: number;
+    currentBranch?: string;
+    branchIndex?: number;
+    totalBranches?: number;
+    overallLoaded?: number;
   } | null>(null);
 
   // Мутация для загрузки данных с API (с пагинацией и SSE для прогресса)
@@ -108,18 +112,24 @@ export default function Dashboard() {
       const endDateFormatted = formatDate(dateRange.to);
       
       return new Promise((resolve, reject) => {
+        // Выбираем endpoint в зависимости от того, загружаем ли мы все филиалы
+        const isAllBranches = selectedCompanyId === "all";
+        const endpoint = isAllBranches 
+          ? '/api/bookings/load-range-all-branches' 
+          : '/api/bookings/load-range';
+        
         // Создаем fetch запрос с SSE
         const requestBody: { start_date: string; end_date: string; company_id?: string } = {
           start_date: startDateFormatted,
           end_date: endDateFormatted,
         };
         
-        // Добавляем company_id если выбран конкретный филиал
-        if (selectedCompanyId !== "all") {
+        // Добавляем company_id только для одного филиала
+        if (!isAllBranches) {
           requestBody.company_id = selectedCompanyId;
         }
         
-        fetch('/api/bookings/load-range', {
+        fetch(endpoint, {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
@@ -161,11 +171,15 @@ export default function Dashboard() {
                         const data = JSON.parse(line.slice(6));
 
                         if (data.type === 'progress') {
-                          // Обновляем прогресс
+                          // Обновляем прогресс (поддерживаем оба формата: обычный и мульти-филиальный)
                           setLoadProgress({
                             loaded: data.loaded,
                             total: data.total,
                             percentage: data.percentage,
+                            currentBranch: data.currentBranch,
+                            branchIndex: data.branchIndex,
+                            totalBranches: data.totalBranches,
+                            overallLoaded: data.overallLoaded,
                           });
                         } else if (data.type === 'complete') {
                           // Загрузка завершена
@@ -212,10 +226,25 @@ export default function Dashboard() {
       });
     },
     onSuccess: (data: any) => {
-      toast({
-        title: "Данные загружены",
-        description: `Загружено ${data.totalBookings} записей за ${data.pagesLoaded} запросов к API`,
-      });
+      const isMultiBranch = data.branchResults !== undefined;
+      
+      if (isMultiBranch) {
+        const successCount = data.successfulBranches || 0;
+        const totalCount = data.totalBranches || 0;
+        const failedCount = totalCount - successCount;
+        
+        toast({
+          title: "Данные загружены",
+          description: failedCount > 0 
+            ? `Загружено ${data.totalBookings} записей из ${successCount}/${totalCount} филиалов (${failedCount} с ошибками)`
+            : `Загружено ${data.totalBookings} записей из ${totalCount} филиалов`,
+        });
+      } else {
+        toast({
+          title: "Данные загружены",
+          description: `Загружено ${data.totalBookings} записей за ${data.pagesLoaded} запросов к API`,
+        });
+      }
       // Инвалидируем кэш чтобы обновить данные на экране
       queryClient.invalidateQueries({ 
         predicate: (query) => 
@@ -330,7 +359,14 @@ export default function Dashboard() {
             loadProgress ? (
               <>
                 <RefreshCw className="mr-2 h-4 w-4 animate-spin" />
-                Загружено {loadProgress.loaded} из {loadProgress.total} ({loadProgress.percentage}%)
+                {loadProgress.currentBranch ? (
+                  <span className="flex flex-col items-start">
+                    <span className="text-xs">{loadProgress.currentBranch} ({loadProgress.branchIndex}/{loadProgress.totalBranches})</span>
+                    <span>{loadProgress.loaded}/{loadProgress.total} ({loadProgress.percentage}%)</span>
+                  </span>
+                ) : (
+                  `Загружено ${loadProgress.loaded} из ${loadProgress.total} (${loadProgress.percentage}%)`
+                )}
               </>
             ) : (
               <>
