@@ -125,7 +125,7 @@ export class YClientsService {
   }
 
   // Нормализовать BookingRecord: конвертировать строковые даты в unix timestamps и извлекать payment info
-  private normalizeBookingRecord(booking: any): BookingRecord {
+  private normalizeBookingRecord(booking: any, targetCompanyId?: number): BookingRecord {
     const convertToTimestamp = (value: any): number => {
       if (typeof value === 'number') return value;
       if (typeof value === 'string') {
@@ -155,6 +155,9 @@ export class YClientsService {
       date: convertToTimestamp(booking.date),
       payment_type: paymentType,
       payment_amount: paymentAmount,
+      // ВАЖНО: переопределяем companyId (camelCase для Drizzle) если передан targetCompanyId
+      // Это гарантирует что записи сохранятся с правильным company_id в БД
+      companyId: targetCompanyId !== undefined ? targetCompanyId : booking.companyId || booking.company_id,
     };
   }
 
@@ -1115,14 +1118,16 @@ export class YClientsService {
   async loadBookingsRange(
     startDate: string, 
     endDate: string,
-    onProgress?: (data: { loaded: number; total: number; percentage: number; currentPage: number }) => void
+    onProgress?: (data: { loaded: number; total: number; percentage: number; currentPage: number }) => void,
+    companyId?: number
   ): Promise<{
     pagesLoaded: number;
     totalBookings: number;
     dateRange: { startDate: string; endDate: string };
   }> {
     try {
-      console.log(`[YClients Load Range] Starting load for ${startDate} to ${endDate}`);
+      const targetCompanyId = companyId || parseInt(this.companyId, 10);
+      console.log(`[YClients Load Range] Starting load for ${startDate} to ${endDate}, companyId: ${targetCompanyId}`);
 
       // Ждем получения User Token если еще не готов
       if (!this.userToken) {
@@ -1143,7 +1148,7 @@ export class YClientsService {
       };
 
       const firstResponse = await this.client.get<YClientsApiResponse<BookingRecord[]>>(
-        `/records/${this.companyId}`,
+        `/records/${targetCompanyId}`,
         { 
           params: firstParams,
           headers: this.getAuthHeaders()
@@ -1167,7 +1172,7 @@ export class YClientsService {
       const firstBookings = firstResponse.data.data;
       console.log(`[YClients Load Range] Page ${page} loaded ${firstBookings.length} bookings`);
 
-      const normalizedFirstBookings = firstBookings.map(b => this.normalizeBookingRecord(b));
+      const normalizedFirstBookings = firstBookings.map(b => this.normalizeBookingRecord(b, targetCompanyId));
       await storage.upsertBookings(normalizedFirstBookings);
       totalBookings += firstBookings.length;
 
@@ -1198,7 +1203,7 @@ export class YClientsService {
           };
 
           const response = await this.client.get<YClientsApiResponse<BookingRecord[]>>(
-            `/records/${this.companyId}`,
+            `/records/${targetCompanyId}`,
             { 
               params,
               headers: this.getAuthHeaders()
@@ -1214,7 +1219,7 @@ export class YClientsService {
           console.log(`[YClients Load Range] Page ${page} loaded ${bookings.length} bookings`);
 
           // Нормализуем данные (конвертируем строковые даты в timestamps)
-          const normalizedBookings = bookings.map(b => this.normalizeBookingRecord(b));
+          const normalizedBookings = bookings.map(b => this.normalizeBookingRecord(b, targetCompanyId));
 
           // Сохраняем в БД
           await storage.upsertBookings(normalizedBookings);

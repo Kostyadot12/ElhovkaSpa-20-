@@ -81,7 +81,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // Загрузить записи за диапазон дат с API (с пагинацией) - SSE для прогресса
   app.post("/api/bookings/load-range", costlyLimiter, async (req, res) => {
     try {
-      const { start_date, end_date } = req.body;
+      const { start_date, end_date, company_id } = req.body;
       
       if (!start_date || !/^\d{4}-\d{2}-\d{2}$/.test(start_date)) {
         return res.status(400).json({
@@ -97,13 +97,16 @@ export async function registerRoutes(app: Express): Promise<Server> {
         });
       }
 
+      // Конвертируем company_id в число если передан
+      const companyId = company_id ? parseInt(company_id, 10) : undefined;
+
       // Настроим SSE заголовки
       res.setHeader('Content-Type', 'text/event-stream');
       res.setHeader('Cache-Control', 'no-cache');
       res.setHeader('Connection', 'keep-alive');
       res.flushHeaders();
 
-      console.log(`[API] Starting load for range ${start_date} to ${end_date}...`);
+      console.log(`[API] Starting load for range ${start_date} to ${end_date}, companyId: ${companyId || 'default'}...`);
 
       // Callback для отправки прогресса
       const sendProgress = (data: { loaded: number; total: number; percentage: number; currentPage: number }) => {
@@ -118,7 +121,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       };
 
       try {
-        const result = await yclientsService.loadBookingsRange(start_date, end_date, sendProgress);
+        const result = await yclientsService.loadBookingsRange(start_date, end_date, sendProgress, companyId);
         
         // Отправляем финальное сообщение
         const finalMessage = {

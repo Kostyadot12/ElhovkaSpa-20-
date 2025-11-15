@@ -109,15 +109,22 @@ export default function Dashboard() {
       
       return new Promise((resolve, reject) => {
         // Создаем fetch запрос с SSE
+        const requestBody: { start_date: string; end_date: string; company_id?: string } = {
+          start_date: startDateFormatted,
+          end_date: endDateFormatted,
+        };
+        
+        // Добавляем company_id если выбран конкретный филиал
+        if (selectedCompanyId !== "all") {
+          requestBody.company_id = selectedCompanyId;
+        }
+        
         fetch('/api/bookings/load-range', {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
           },
-          body: JSON.stringify({
-            start_date: startDateFormatted,
-            end_date: endDateFormatted,
-          }),
+          body: JSON.stringify(requestBody),
         })
           .then(response => {
             if (!response.ok) {
