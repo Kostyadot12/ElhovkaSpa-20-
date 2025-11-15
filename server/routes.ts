@@ -153,6 +153,97 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  // Endpoint для загрузки записей для ВСЕХ филиалов последовательно (POST с SSE)
+  app.post("/api/bookings/load-range-all-branches", costlyLimiter, async (req, res) => {
+    try {
+      const { start_date, end_date } = req.body;
+      
+      if (!start_date || !/^\d{4}-\d{2}-\d{2}$/.test(start_date)) {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid start_date format. Expected YYYY-MM-DD",
+        });
+      }
+
+      if (!end_date || !/^\d{4}-\d{2}-\d{2}$/.test(end_date)) {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid end_date format. Expected YYYY-MM-DD",
+        });
+      }
+
+      // Настроим SSE заголовки
+      res.setHeader('Content-Type', 'text/event-stream');
+      res.setHeader('Cache-Control', 'no-cache');
+      res.setHeader('Connection', 'keep-alive');
+      res.flushHeaders();
+
+      console.log(`[API Multi-Branch] Starting load for ALL branches: ${start_date} to ${end_date}`);
+
+      // Callback для отправки прогресса (расширенный для мульти-филиального режима)
+      const sendProgress = (data: { 
+        currentBranch: string;
+        branchIndex: number;
+        totalBranches: number;
+        loaded: number; 
+        total: number; 
+        percentage: number; 
+        currentPage: number;
+        overallLoaded: number;
+      }) => {
+        const message = {
+          type: 'progress',
+          currentBranch: data.currentBranch,
+          branchIndex: data.branchIndex,
+          totalBranches: data.totalBranches,
+          loaded: data.loaded,
+          total: data.total,
+          percentage: data.percentage,
+          currentPage: data.currentPage,
+          overallLoaded: data.overallLoaded,
+        };
+        res.write(`data: ${JSON.stringify(message)}\n\n`);
+      };
+
+      try {
+        const result = await yclientsService.loadBookingsRangeForAllBranches(start_date, end_date, sendProgress);
+        
+        // Отправляем финальное сообщение
+        const successfulBranches = result.branchResults.filter(b => b.success).length;
+        const failedBranches = result.branchResults.filter(b => !b.success);
+        
+        const finalMessage = {
+          type: 'complete',
+          success: true,
+          totalBookings: result.totalBookings,
+          dateRange: result.dateRange,
+          successfulBranches,
+          totalBranches: result.branchResults.length,
+          failedBranches: failedBranches.map(b => ({ branchName: b.branchName, error: b.error })),
+          branchResults: result.branchResults,
+          message: `Successfully loaded ${result.totalBookings} bookings from ${successfulBranches}/${result.branchResults.length} branches`,
+        };
+        res.write(`data: ${JSON.stringify(finalMessage)}\n\n`);
+        res.end();
+      } catch (error: any) {
+        console.error("Error in /api/bookings/load-range-all-branches:", error);
+        const errorMessage = {
+          type: 'error',
+          success: false,
+          message: error.message || "Failed to load bookings for all branches",
+        };
+        res.write(`data: ${JSON.stringify(errorMessage)}\n\n`);
+        res.end();
+      }
+    } catch (error: any) {
+      console.error("Error setting up /api/bookings/load-range-all-branches:", error);
+      res.status(500).json({
+        success: false,
+        message: error.message || "Failed to setup multi-branch loading stream",
+      });
+    }
+  });
+
   // ТЕСТОВЫЙ endpoint: проверить /sale API
   app.get("/api/test/sale", async (req, res) => {
     try {

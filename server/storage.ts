@@ -69,6 +69,7 @@ export interface IStorage {
   
   // Company methods
   getCompanies(): Promise<Company[]>;
+  getAllCompanies(): Promise<Company[]>; // Alias для совместимости
   getCompanyById(id: number): Promise<Company | undefined>;
   upsertCompany(data: InsertCompany): Promise<Company>;
 }
@@ -506,6 +507,10 @@ export class DbStorage implements IStorage {
   // Company methods
   async getCompanies(): Promise<Company[]> {
     return await db.select().from(companies).orderBy(companies.id);
+  }
+
+  async getAllCompanies(): Promise<Company[]> {
+    return this.getCompanies(); // Alias для совместимости
   }
 
   async getCompanyById(id: number): Promise<Company | undefined> {
