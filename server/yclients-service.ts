@@ -125,7 +125,7 @@ export class YClientsService {
   }
 
   // Нормализовать BookingRecord: конвертировать строковые даты в unix timestamps и извлекать payment info
-  private normalizeBookingRecord(booking: any, targetCompanyId?: number): BookingRecord {
+  private normalizeBookingRecord(booking: any, targetCompanyId: number): BookingRecord {
     const convertToTimestamp = (value: any): number => {
       if (typeof value === 'number') return value;
       if (typeof value === 'string') {
@@ -155,9 +155,9 @@ export class YClientsService {
       date: convertToTimestamp(booking.date),
       payment_type: paymentType,
       payment_amount: paymentAmount,
-      // ВАЖНО: переопределяем companyId (camelCase для Drizzle) если передан targetCompanyId
-      // Это гарантирует что записи сохранятся с правильным company_id в БД
-      companyId: targetCompanyId !== undefined ? targetCompanyId : booking.companyId || booking.company_id,
+      // ВАЖНО: ВСЕГДА переопределяем companyId (camelCase для Drizzle) значением targetCompanyId
+      // Игнорируем значения из booking.companyId для гарантии изоляции данных между филиалами
+      companyId: targetCompanyId,
     };
   }
 
@@ -325,7 +325,8 @@ export class YClientsService {
 
       if (response.data.success && response.data.data.length > 0) {
         // Нормализуем данные (конвертируем строковые даты в timestamps)
-        const normalizedBookings = response.data.data.map(b => this.normalizeBookingRecord(b));
+        const targetCompanyId = parseInt(this.companyId, 10);
+        const normalizedBookings = response.data.data.map(b => this.normalizeBookingRecord(b, targetCompanyId));
         
         // Сохраняем все записи в БД
         console.log(`[YClients] Saving ${normalizedBookings.length} bookings to DB`);
@@ -333,8 +334,9 @@ export class YClientsService {
       }
 
       // Нормализуем данные для возврата
+      const targetCompanyId = parseInt(this.companyId, 10);
       const normalizedData = response.data.success 
-        ? response.data.data.map(b => this.normalizeBookingRecord(b))
+        ? response.data.data.map(b => this.normalizeBookingRecord(b, targetCompanyId))
         : [];
 
       // Filter by status and payment_type if needed (client-side filtering)
@@ -970,7 +972,8 @@ export class YClientsService {
         console.log(`[YClients Backfill] Page ${page} loaded ${bookings.length} bookings`);
 
         // Нормализуем данные (конвертируем строковые даты в timestamps)
-        const normalizedBookings = bookings.map(b => this.normalizeBookingRecord(b));
+        const targetCompanyId = parseInt(this.companyId, 10);
+        const normalizedBookings = bookings.map(b => this.normalizeBookingRecord(b, targetCompanyId));
         allBookings.push(...normalizedBookings);
 
         // Сохраняем в БД
@@ -1052,7 +1055,8 @@ export class YClientsService {
         console.log(`[YClients Backfill] Page ${page} loaded ${bookings.length} bookings`);
 
         // Нормализуем данные (конвертируем строковые даты в timestamps)
-        const normalizedBookings = bookings.map(b => this.normalizeBookingRecord(b));
+        const targetCompanyId = parseInt(this.companyId, 10);
+        const normalizedBookings = bookings.map(b => this.normalizeBookingRecord(b, targetCompanyId));
         allBookings.push(...normalizedBookings);
 
         // Сохраняем в БД
