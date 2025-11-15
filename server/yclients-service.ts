@@ -1118,6 +1118,122 @@ export class YClientsService {
     }
   }
 
+  // Загрузить записи для ВСЕХ филиалов последовательно
+  async loadBookingsRangeForAllBranches(
+    startDate: string,
+    endDate: string,
+    onProgress?: (data: { 
+      currentBranch: string;
+      branchIndex: number;
+      totalBranches: number;
+      loaded: number; 
+      total: number; 
+      percentage: number; 
+      currentPage: number;
+      overallLoaded: number;
+    }) => void
+  ): Promise<{
+    totalBookings: number;
+    dateRange: { startDate: string; endDate: string };
+    branchResults: Array<{ branchId: number; branchName: string; bookingsLoaded: number; success: boolean; error?: string }>;
+  }> {
+    try {
+      // Получаем список всех компаний из БД
+      const companies = await storage.getAllCompanies();
+      console.log(`[YClients Multi-Branch] Loading data for ${companies.length} branches from ${startDate} to ${endDate}`);
+
+      let overallTotalBookings = 0;
+      const branchResults: Array<{ branchId: number; branchName: string; bookingsLoaded: number; success: boolean; error?: string }> = [];
+
+      // Загружаем данные последовательно для каждого филиала
+      for (let i = 0; i < companies.length; i++) {
+        const company = companies[i];
+        const branchName = company.shortTitle || company.title;
+        
+        console.log(`[YClients Multi-Branch] [${i + 1}/${companies.length}] Loading branch: ${branchName} (ID: ${company.id})`);
+
+        let retryCount = 0;
+        const maxRetries = 3;
+        let branchSuccess = false;
+        let branchBookings = 0;
+        let branchError: string | undefined;
+
+        // Retry логика с exponential backoff
+        while (retryCount < maxRetries && !branchSuccess) {
+          try {
+            // Задержка перед запросом (кроме первой попытки)
+            if (retryCount > 0) {
+              const backoffDelay = Math.min(1000 * Math.pow(2, retryCount), 10000); // 2s, 4s, 8s max
+              console.log(`[YClients Multi-Branch] Retry ${retryCount}/${maxRetries} for ${branchName}, waiting ${backoffDelay}ms...`);
+              await new Promise(resolve => setTimeout(resolve, backoffDelay));
+            } else if (i > 0) {
+              // Задержка между филиалами (1.5 секунды)
+              await new Promise(resolve => setTimeout(resolve, 1500));
+            }
+
+            // Загружаем данные для филиала
+            const result = await this.loadBookingsRange(
+              startDate,
+              endDate,
+              (progressData) => {
+                // Передаем прогресс с дополнительной информацией о текущем филиале
+                if (onProgress) {
+                  onProgress({
+                    currentBranch: branchName,
+                    branchIndex: i + 1,
+                    totalBranches: companies.length,
+                    loaded: progressData.loaded,
+                    total: progressData.total,
+                    percentage: progressData.percentage,
+                    currentPage: progressData.currentPage,
+                    overallLoaded: overallTotalBookings + progressData.loaded,
+                  });
+                }
+              },
+              company.id
+            );
+
+            branchSuccess = true;
+            branchBookings = result.totalBookings;
+            overallTotalBookings += branchBookings;
+
+            console.log(`[YClients Multi-Branch] ✓ ${branchName}: ${branchBookings} bookings loaded`);
+
+          } catch (error: any) {
+            retryCount++;
+            branchError = error.message || 'Unknown error';
+            console.error(`[YClients Multi-Branch] ✗ ${branchName} attempt ${retryCount}/${maxRetries} failed:`, branchError);
+
+            if (retryCount >= maxRetries) {
+              console.error(`[YClients Multi-Branch] ✗ ${branchName} failed after ${maxRetries} attempts, skipping`);
+            }
+          }
+        }
+
+        branchResults.push({
+          branchId: company.id,
+          branchName,
+          bookingsLoaded: branchBookings,
+          success: branchSuccess,
+          error: branchSuccess ? undefined : branchError,
+        });
+      }
+
+      const successfulBranches = branchResults.filter(r => r.success).length;
+      console.log(`[YClients Multi-Branch] Completed! ${successfulBranches}/${companies.length} branches loaded, ${overallTotalBookings} total bookings`);
+
+      return {
+        totalBookings: overallTotalBookings,
+        dateRange: { startDate, endDate },
+        branchResults,
+      };
+
+    } catch (error) {
+      console.error("[YClients Multi-Branch] Error during multi-branch load:", error);
+      throw new Error("Failed to load bookings for all branches");
+    }
+  }
+
   // Загрузить все записи за диапазон дат с пагинацией (принудительно из API)
   async loadBookingsRange(
     startDate: string, 
