@@ -384,7 +384,27 @@ export class DbStorage implements IStorage {
       const batchResults = await db
         .insert(goodsTransactions)
         .values(batch)
-        .onConflictDoNothing() // Используем DO NOTHING вместо DO UPDATE потому что transactionId теперь nullable
+        .onConflictDoUpdate({
+          target: goodsTransactions.transactionId,
+          set: {
+            bookingId: sql`excluded.booking_id`,
+            staffId: sql`excluded.staff_id`,
+            masterId: sql`excluded.master_id`,
+            createdUserId: sql`excluded.created_user_id`,
+            clientId: sql`excluded.client_id`,
+            goodId: sql`excluded.good_id`,
+            title: sql`excluded.title`,
+            cost: sql`excluded.cost`,
+            amount: sql`excluded.amount`,
+            isSubscription: sql`excluded.is_subscription`,
+            isCertificate: sql`excluded.is_certificate`,
+            loyaltyAbonementId: sql`excluded.loyalty_abonement_id`,
+            loyaltyCertificateId: sql`excluded.loyalty_certificate_id`,
+            date: sql`excluded.date`,
+            fullData: sql`excluded.full_data`,
+            updatedAt: new Date(),
+          },
+        })
         .returning();
       
       results.push(...batchResults);
