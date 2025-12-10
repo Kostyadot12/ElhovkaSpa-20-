@@ -1,4 +1,4 @@
-import { Calendar, LayoutDashboard, Users, Settings, BarChart3, UserCog, ShoppingCart, ShoppingBag } from "lucide-react";
+import { Calendar, LayoutDashboard, Users, Settings, BarChart3, UserCog, ShoppingCart, ShoppingBag, CheckCircle2 } from "lucide-react";
 import {
   Sidebar,
   SidebarContent,
@@ -23,6 +23,11 @@ const menuItems = [
     title: "Записи",
     url: "/bookings",
     icon: Calendar,
+  },
+  {
+    title: "Подтверждение",
+    url: "/confirmations",
+    icon: CheckCircle2,
   },
   {
     title: "Использование",

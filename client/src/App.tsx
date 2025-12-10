@@ -9,6 +9,7 @@ import { ThemeToggle } from "@/components/theme-toggle";
 import { AppSidebar } from "@/components/app-sidebar";
 import Dashboard from "@/pages/dashboard";
 import Bookings from "@/pages/bookings";
+import Confirmations from "@/pages/confirmations";
 import AdminAnalytics from "@/pages/admin-analytics";
 import Sales from "@/pages/sales";
 import ProductsSales from "@/pages/products-sales";
@@ -19,6 +20,7 @@ function Router() {
     <Switch>
       <Route path="/" component={Dashboard} />
       <Route path="/bookings" component={Bookings} />
+      <Route path="/confirmations" component={Confirmations} />
       <Route path="/admin-analytics" component={AdminAnalytics} />
       <Route path="/sales" component={Sales} />
       <Route path="/products-sales" component={ProductsSales} />
