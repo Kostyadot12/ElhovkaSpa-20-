@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import {
   Dialog,
   DialogContent,
@@ -27,12 +27,16 @@ interface RescheduleDialogProps {
 
 export function RescheduleDialog({ booking, open, onOpenChange, onSuccess }: RescheduleDialogProps) {
   const { toast } = useToast();
-  const [selectedDate, setSelectedDate] = useState<Date | undefined>(
-    booking ? new Date(booking.datetime * 1000) : undefined
-  );
-  const [selectedTime, setSelectedTime] = useState(
-    booking ? format(new Date(booking.datetime * 1000), "HH:mm") : "10:00"
-  );
+  const [selectedDate, setSelectedDate] = useState<Date | undefined>(undefined);
+  const [selectedTime, setSelectedTime] = useState("10:00");
+
+  useEffect(() => {
+    if (open && booking) {
+      const bookingDate = new Date(booking.datetime * 1000);
+      setSelectedDate(bookingDate);
+      setSelectedTime(format(bookingDate, "HH:mm"));
+    }
+  }, [open, booking]);
 
   const rescheduleMutation = useMutation({
     mutationFn: async () => {
