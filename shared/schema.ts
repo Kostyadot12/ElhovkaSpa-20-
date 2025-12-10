@@ -308,19 +308,19 @@ export type BookingStatus = 'waiting' | 'attended' | 'no-show' | 'confirmed';
 
 export function getBookingStatus(booking: BookingRecord): BookingStatus {
   // YClients API attendance/visit_attendance values:
-  // -1 = Ожидание (waiting)
-  // 0 = Не пришел (no-show)
-  // 1 = Пришел (attended)
-  // 2 = Подтвердил (confirmed)
+  // 0 = Ожидание клиента (waiting)
+  // 1 = Клиент пришёл (attended)
+  // -1 = Клиент не пришёл (no-show)
+  // 2 = Клиент подтвердил (confirmed)
   
-  const att = booking.attendance ?? booking.visit_attendance ?? -1;
+  const att = booking.attendance ?? booking.visit_attendance ?? 0;
   
-  if (att === 0) return 'no-show';
+  if (att === -1) return 'no-show';
   if (att === 1) return 'attended';
   if (att === 2) return 'confirmed';
   
-  // Если статус "Ожидание" (-1), но дата записи уже прошла - клиент не пришел
-  if (att === -1) {
+  // Если статус "Ожидание" (0), но дата записи уже прошла - клиент не пришел
+  if (att === 0) {
     const bookingTime = booking.datetime * 1000; // Convert to milliseconds
     const now = Date.now();
     
@@ -328,9 +328,10 @@ export function getBookingStatus(booking: BookingRecord): BookingStatus {
     if (bookingTime < now - 60 * 60 * 1000) {
       return 'no-show';
     }
+    return 'waiting';
   }
   
-  return 'waiting'; // -1 для будущих записей или любое другое значение
+  return 'waiting'; // fallback
 }
 
 export function getBookingStatusLabel(status: BookingStatus): string {
@@ -348,7 +349,7 @@ export type PaymentType = 'subscription' | 'cash' | 'mixed' | 'unpaid';
 
 export function getPaymentType(booking: BookingRecord): PaymentType {
   // YClients API attendance values:
-  // -1 = waiting, 0 = no-show, 1 = attended, 2 = confirmed
+  // 0 = waiting, 1 = attended, -1 = no-show, 2 = confirmed
   
   // Тип оплаты определяется только по paid_full и services, не по attendance
   // Если paid_full = 0 - запись не оплачена (долг)
