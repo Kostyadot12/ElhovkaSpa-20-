@@ -592,6 +592,98 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  // Update booking attendance status
+  app.put("/api/bookings/:id/status", async (req, res) => {
+    try {
+      const recordId = parseInt(req.params.id);
+      const { attendance, company_id } = req.body;
+
+      if (isNaN(recordId)) {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid record ID",
+        });
+      }
+
+      if (attendance === undefined || ![-1, 0, 1, 2].includes(attendance)) {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid attendance value. Must be -1, 0, 1, or 2",
+        });
+      }
+
+      if (!company_id) {
+        return res.status(400).json({
+          success: false,
+          message: "company_id is required",
+        });
+      }
+
+      const updatedRecord = await yclientsService.updateRecordAttendance(
+        recordId,
+        parseInt(company_id),
+        attendance
+      );
+
+      res.json({
+        success: true,
+        data: updatedRecord,
+      });
+    } catch (error: any) {
+      console.error("Error in PUT /api/bookings/:id/status:", error);
+      res.status(500).json({
+        success: false,
+        message: error.message || "Failed to update booking status",
+      });
+    }
+  });
+
+  // Reschedule booking to new datetime
+  app.put("/api/bookings/:id/reschedule", async (req, res) => {
+    try {
+      const recordId = parseInt(req.params.id);
+      const { datetime, company_id } = req.body;
+
+      if (isNaN(recordId)) {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid record ID",
+        });
+      }
+
+      if (!datetime) {
+        return res.status(400).json({
+          success: false,
+          message: "datetime is required (format: YYYY-MM-DD HH:mm:ss)",
+        });
+      }
+
+      if (!company_id) {
+        return res.status(400).json({
+          success: false,
+          message: "company_id is required",
+        });
+      }
+
+      const updatedRecord = await yclientsService.rescheduleRecord(
+        recordId,
+        parseInt(company_id),
+        datetime
+      );
+
+      res.json({
+        success: true,
+        data: updatedRecord,
+      });
+    } catch (error: any) {
+      console.error("Error in PUT /api/bookings/:id/reschedule:", error);
+      res.status(500).json({
+        success: false,
+        message: error.message || "Failed to reschedule booking",
+      });
+    }
+  });
+
   // Get statistics (apply stricter rate limit as it processes many bookings)
   app.get("/api/stats", costlyLimiter, async (req, res) => {
     try {

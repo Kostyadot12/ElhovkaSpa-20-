@@ -1395,6 +1395,73 @@ export class YClientsService {
     }
   }
 
+  // Обновить статус записи (attendance) через YClients API
+  // attendance: 0 = waiting, 1 = attended, -1 = no-show, 2 = confirmed
+  async updateRecordAttendance(recordId: number, companyId: number, attendance: number): Promise<BookingRecord> {
+    try {
+      console.log(`[YClients] Updating record ${recordId} attendance to ${attendance} for company ${companyId}`);
+      
+      if (!this.userToken) {
+        console.log("[YClients] Waiting for User Token initialization...");
+        await new Promise(resolve => setTimeout(resolve, 2000));
+      }
+
+      const response = await this.client.put<YClientsApiResponse<BookingRecord>>(
+        `/record/${companyId}/${recordId}`,
+        { attendance },
+        { headers: this.getAuthHeaders() }
+      );
+
+      if (!response.data.success) {
+        throw new Error(response.data.meta?.message || "Failed to update record");
+      }
+
+      const updatedRecord = this.normalizeBookingRecord(response.data.data, companyId);
+      
+      // Сохраняем обновленную запись в БД
+      await storage.upsertBookings([updatedRecord]);
+      
+      console.log(`[YClients] Record ${recordId} updated successfully`);
+      return updatedRecord;
+    } catch (error: any) {
+      console.error(`[YClients] Error updating record ${recordId}:`, error.response?.data || error.message);
+      throw new Error(error.response?.data?.meta?.message || error.message || "Failed to update record");
+    }
+  }
+
+  // Перенести запись на новую дату/время
+  async rescheduleRecord(recordId: number, companyId: number, newDatetime: string): Promise<BookingRecord> {
+    try {
+      console.log(`[YClients] Rescheduling record ${recordId} to ${newDatetime} for company ${companyId}`);
+      
+      if (!this.userToken) {
+        console.log("[YClients] Waiting for User Token initialization...");
+        await new Promise(resolve => setTimeout(resolve, 2000));
+      }
+
+      const response = await this.client.put<YClientsApiResponse<BookingRecord>>(
+        `/record/${companyId}/${recordId}`,
+        { datetime: newDatetime },
+        { headers: this.getAuthHeaders() }
+      );
+
+      if (!response.data.success) {
+        throw new Error(response.data.meta?.message || "Failed to reschedule record");
+      }
+
+      const updatedRecord = this.normalizeBookingRecord(response.data.data, companyId);
+      
+      // Сохраняем обновленную запись в БД
+      await storage.upsertBookings([updatedRecord]);
+      
+      console.log(`[YClients] Record ${recordId} rescheduled successfully`);
+      return updatedRecord;
+    } catch (error: any) {
+      console.error(`[YClients] Error rescheduling record ${recordId}:`, error.response?.data || error.message);
+      throw new Error(error.response?.data?.meta?.message || error.message || "Failed to reschedule record");
+    }
+  }
+
 }
 
 export const yclientsService = new YClientsService();
