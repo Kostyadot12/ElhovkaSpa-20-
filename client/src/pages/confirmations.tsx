@@ -1,15 +1,20 @@
 import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useMutation } from "@tanstack/react-query";
 import { format } from "date-fns";
 import { ru } from "date-fns/locale";
-import { Phone, User, MapPin, Clock, Calendar, CheckCircle2, XCircle, AlertCircle } from "lucide-react";
+import { Phone, User, MapPin, Clock, Calendar, CheckCircle2, XCircle, AlertCircle, Download, RefreshCw } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Progress } from "@/components/ui/progress";
 import { DateRangeSelector } from "@/components/date-range-selector";
 import { BookingDetailDialog } from "@/components/booking-detail-dialog";
 import { DateRange, DatePreset, DATE_PRESETS, formatDateForAPI, getDateRangeTimestamps } from "@/lib/date-utils";
 import { BookingRecord, getBookingStatus } from "@shared/schema";
 import { cn, maskPhone } from "@/lib/utils";
+import { queryClient } from "@/lib/queryClient";
+import { useToast } from "@/hooks/use-toast";
 
 interface YClientsApiResponse<T> {
   success: boolean;
@@ -73,25 +78,10 @@ export default function Confirmations() {
   const [dateRange, setDateRange] = useState<DateRange>(todayPreset?.getRange() || { from: new Date(), to: new Date() });
   const [selectedPreset, setSelectedPreset] = useState<DatePreset>("today");
   const [selectedBooking, setSelectedBooking] = useState<BookingRecord | null>(null);
+  const [selectedCompanyId, setSelectedCompanyId] = useState<string>("all");
+  const { toast } = useToast();
 
   const { startDate, endDate } = getDateRangeTimestamps(dateRange);
-
-  const { data: bookingsResponse, isLoading } = useQuery<YClientsApiResponse<BookingRecord[]>>({
-    queryKey: ['/api/bookings', startDate, endDate, 'all'],
-    queryFn: async () => {
-      const queryParams = new URLSearchParams({
-        start_date: startDate,
-        end_date: endDate,
-        count: '1000'
-      });
-      
-      const response = await fetch(`/api/bookings?${queryParams.toString()}`);
-      if (!response.ok) {
-        throw new Error('Failed to fetch bookings');
-      }
-      return response.json();
-    },
-  });
 
   const { data: companiesResponse } = useQuery<{
     success: boolean;
@@ -104,7 +94,169 @@ export default function Confirmations() {
   const companies = companiesResponse?.data || [];
   const companyMap = new Map(companies.map(c => [c.id, c.shortTitle || c.publicTitle || c.title]));
 
+  const { data: bookingsResponse, isLoading } = useQuery<YClientsApiResponse<BookingRecord[]>>({
+    queryKey: ['/api/bookings', startDate, endDate, selectedCompanyId],
+    queryFn: async () => {
+      const queryParams = new URLSearchParams({
+        start_date: startDate,
+        end_date: endDate,
+        count: '1000'
+      });
+      
+      if (selectedCompanyId !== "all") {
+        queryParams.append('company_id', selectedCompanyId);
+      }
+      
+      const response = await fetch(`/api/bookings?${queryParams.toString()}`);
+      if (!response.ok) {
+        throw new Error('Failed to fetch bookings');
+      }
+      return response.json();
+    },
+  });
+
   const bookings = bookingsResponse?.data || [];
+
+  const [loadProgress, setLoadProgress] = useState<{
+    loaded: number;
+    total: number;
+    percentage: number;
+    currentBranch?: string;
+    branchIndex?: number;
+    totalBranches?: number;
+    overallLoaded?: number;
+  } | null>(null);
+
+  const loadFromApiMutation = useMutation({
+    mutationFn: async () => {
+      const startDateFormatted = formatDateForAPI(dateRange.from);
+      const endDateFormatted = formatDateForAPI(dateRange.to);
+      
+      return new Promise((resolve, reject) => {
+        const isAllBranches = selectedCompanyId === "all";
+        const endpoint = isAllBranches 
+          ? '/api/bookings/load-range-all-branches' 
+          : '/api/bookings/load-range';
+        
+        const requestBody: { start_date: string; end_date: string; company_id?: string } = {
+          start_date: startDateFormatted,
+          end_date: endDateFormatted,
+        };
+        
+        if (!isAllBranches) {
+          requestBody.company_id = selectedCompanyId;
+        }
+        
+        fetch(endpoint, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify(requestBody),
+        })
+          .then(response => {
+            if (!response.ok) {
+              throw new Error('Failed to start loading');
+            }
+
+            const reader = response.body?.getReader();
+            const decoder = new TextDecoder();
+
+            if (!reader) {
+              reject(new Error('No response body'));
+              return;
+            }
+
+            const processStream = async () => {
+              let buffer = '';
+              
+              try {
+                while (true) {
+                  const { done, value } = await reader.read();
+                  if (done) break;
+
+                  buffer += decoder.decode(value, { stream: true });
+                  
+                  let newlineIndex;
+                  while ((newlineIndex = buffer.indexOf('\n')) !== -1) {
+                    const line = buffer.slice(0, newlineIndex).trim();
+                    buffer = buffer.slice(newlineIndex + 1);
+
+                    if (line.startsWith('data: ')) {
+                      try {
+                        const data = JSON.parse(line.slice(6));
+
+                        if (data.type === 'progress') {
+                          setLoadProgress({
+                            loaded: data.loaded,
+                            total: data.total,
+                            percentage: data.percentage,
+                            currentBranch: data.currentBranch,
+                            branchIndex: data.branchIndex,
+                            totalBranches: data.totalBranches,
+                            overallLoaded: data.overallLoaded,
+                          });
+                        } else if (data.type === 'complete') {
+                          setLoadProgress(null);
+                          resolve(data);
+                          return;
+                        } else if (data.type === 'error') {
+                          setLoadProgress(null);
+                          reject(new Error(data.message));
+                          return;
+                        }
+                      } catch (parseError) {
+                        console.warn('Failed to parse SSE line:', line, parseError);
+                      }
+                    }
+                  }
+                }
+                
+                if (buffer.trim()) {
+                  const line = buffer.trim();
+                  if (line.startsWith('data: ')) {
+                    try {
+                      const data = JSON.parse(line.slice(6));
+                      if (data.type === 'complete') {
+                        setLoadProgress(null);
+                        resolve(data);
+                      }
+                    } catch (parseError) {
+                      console.warn('Failed to parse final SSE line:', line, parseError);
+                    }
+                  }
+                }
+              } catch (error) {
+                setLoadProgress(null);
+                reject(error);
+              }
+            };
+
+            processStream();
+          })
+          .catch(reject);
+      });
+    },
+    onSuccess: (data: any) => {
+      queryClient.invalidateQueries({ queryKey: ['/api/bookings', startDate, endDate, selectedCompanyId] });
+      
+      const totalLoaded = data.totalLoaded || data.total || 0;
+      toast({
+        title: "Загрузка завершена",
+        description: `Загружено ${totalLoaded} записей`,
+      });
+    },
+    onError: (error: Error) => {
+      toast({
+        title: "Ошибка загрузки",
+        description: error.message,
+        variant: "destructive",
+      });
+    },
+    onSettled: () => {
+      setLoadProgress(null);
+    },
+  });
 
   const getStatus = (booking: BookingRecord): ConfirmationStatus => {
     return getBookingStatus(booking) as ConfirmationStatus;
@@ -156,10 +308,69 @@ export default function Confirmations() {
           onChange={handleDateRangeChange}
           selectedPreset={selectedPreset}
         />
+        
+        <Select value={selectedCompanyId} onValueChange={setSelectedCompanyId}>
+          <SelectTrigger className="w-[200px]" data-testid="select-company">
+            <SelectValue placeholder="Все филиалы" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">Все филиалы</SelectItem>
+            {companies.map((company) => (
+              <SelectItem key={company.id} value={company.id.toString()}>
+                {company.shortTitle || company.publicTitle || company.title}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+
+        <Button
+          onClick={() => loadFromApiMutation.mutate()}
+          disabled={loadFromApiMutation.isPending}
+          data-testid="button-load-from-api"
+        >
+          {loadFromApiMutation.isPending ? (
+            <>
+              <RefreshCw className="mr-2 h-4 w-4 animate-spin" />
+              Загрузка...
+            </>
+          ) : (
+            <>
+              <Download className="mr-2 h-4 w-4" />
+              Загрузить с API
+            </>
+          )}
+        </Button>
+
         <Badge variant="secondary" className="text-sm" data-testid="badge-total-records">
           Записей: {stats.total}
         </Badge>
       </div>
+
+      {loadProgress && (
+        <Card className="border-primary/20 bg-primary/5" data-testid="card-load-progress">
+          <CardContent className="p-4">
+            <div className="flex items-center justify-between mb-2">
+              <div className="flex items-center gap-2">
+                <RefreshCw className="h-4 w-4 animate-spin text-primary" />
+                <span className="font-medium" data-testid="text-load-status">
+                  {loadProgress.currentBranch 
+                    ? `${loadProgress.currentBranch} (${(loadProgress.branchIndex || 0) + 1}/${loadProgress.totalBranches})`
+                    : 'Загрузка данных...'}
+                </span>
+              </div>
+              <span className="text-sm text-muted-foreground">
+                {loadProgress.overallLoaded !== undefined 
+                  ? `Всего: ${loadProgress.overallLoaded}`
+                  : `${loadProgress.loaded} / ${loadProgress.total}`}
+              </span>
+            </div>
+            <Progress value={loadProgress.percentage} className="h-2" />
+            <p className="text-xs text-muted-foreground mt-2">
+              {loadProgress.percentage}% завершено
+            </p>
+          </CardContent>
+        </Card>
+      )}
 
       <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-5">
         <Card data-testid="card-stat-total">
@@ -235,7 +446,7 @@ export default function Confirmations() {
             <Calendar className="h-12 w-12 text-muted-foreground mx-auto mb-4" />
             <h3 className="text-lg font-medium mb-2">Записей не найдено</h3>
             <p className="text-muted-foreground">
-              За выбранный период записей нет
+              За выбранный период записей нет. Нажмите "Загрузить с API" чтобы получить данные.
             </p>
           </CardContent>
         </Card>
