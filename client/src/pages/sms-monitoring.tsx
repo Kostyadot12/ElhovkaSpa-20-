@@ -1,16 +1,20 @@
-import { useState, useEffect } from "react";
-import { useQuery } from "@tanstack/react-query";
-import { MessageSquare, Webhook, Settings, Send, ArrowUpRight, ArrowDownLeft, Percent, MessageCircle, Phone, Copy, Check, Wifi, User } from "lucide-react";
+import { useState, useEffect, useMemo } from "react";
+import { useQuery, useMutation } from "@tanstack/react-query";
+import { MessageSquare, Webhook, Settings, Send, ArrowUpRight, ArrowDownLeft, Percent, MessageCircle, Phone, Copy, Check, Wifi, Plus, Trash2, RefreshCw } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Separator } from "@/components/ui/separator";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
-import { apiRequest } from "@/lib/queryClient";
+import { apiRequest, queryClient } from "@/lib/queryClient";
+import { useToast } from "@/hooks/use-toast";
+import { SmsTemplate, SmsMessage } from "@shared/schema";
 
 interface ClientInfo {
   id: number;
@@ -18,63 +22,14 @@ interface ClientInfo {
   phone: string;
 }
 
-interface SmsMessage {
-  id: string;
-  direction: 'incoming' | 'outgoing';
-  text: string;
-  timestamp: Date;
-}
-
 interface SmsConversation {
-  id: string;
   phone: string;
   clientName?: string;
   clientId?: number;
   lastMessage: string;
   lastMessageTime: Date;
-  unread: boolean;
   messages: SmsMessage[];
 }
-
-interface WebhookEvent {
-  id: string;
-  type: 'sms_received' | 'sms_sent' | 'delivery_report';
-  phone: string;
-  message?: string;
-  timestamp: Date;
-}
-
-const mockConversations: SmsConversation[] = [
-  {
-    id: '1',
-    phone: '+79609333413',
-    lastMessage: 'Привет, смс вижу',
-    lastMessageTime: new Date(Date.now() - 1000 * 60 * 30),
-    unread: false,
-    messages: [
-      { id: '1', direction: 'outgoing', text: 'Привет Костя', timestamp: new Date(Date.now() - 1000 * 60 * 60) },
-      { id: '2', direction: 'outgoing', text: 'привет дорого друг', timestamp: new Date(Date.now() - 1000 * 60 * 45) },
-      { id: '3', direction: 'incoming', text: 'Привет, смс вижу', timestamp: new Date(Date.now() - 1000 * 60 * 30) },
-    ],
-  },
-  {
-    id: '2',
-    phone: '+79991234567',
-    lastMessage: 'Test message for database persist',
-    lastMessageTime: new Date(Date.now() - 1000 * 60 * 60 * 2),
-    unread: false,
-    messages: [
-      { id: '1', direction: 'outgoing', text: 'Test message for database persist', timestamp: new Date(Date.now() - 1000 * 60 * 60 * 2) },
-    ],
-  },
-];
-
-const mockWebhookEvents: WebhookEvent[] = [
-  { id: '1', type: 'sms_received', phone: '+79609333413', message: 'Привет, смс вижу', timestamp: new Date(Date.now() - 1000 * 60 * 30) },
-  { id: '2', type: 'sms_received', phone: '+79609333413', message: 'Привет, смс вижу', timestamp: new Date(Date.now() - 1000 * 60 * 35) },
-  { id: '3', type: 'sms_received', phone: '+79609333413', message: '.', timestamp: new Date(Date.now() - 1000 * 60 * 40) },
-  { id: '4', type: 'sms_received', phone: '+79609333413', message: '.', timestamp: new Date(Date.now() - 1000 * 60 * 45) },
-];
 
 function formatTime(date: Date): string {
   return date.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
@@ -98,56 +53,118 @@ function getInitials(name: string): string {
 }
 
 export default function SmsMonitoring() {
-  const [conversations, setConversations] = useState<SmsConversation[]>(mockConversations);
-  const [selectedConversation, setSelectedConversation] = useState<SmsConversation | null>(null);
+  const [selectedPhone, setSelectedPhone] = useState<string | null>(null);
   const [messageInput, setMessageInput] = useState('');
   const [copied, setCopied] = useState(false);
-  const [clientsMap, setClientsMap] = useState<Record<string, ClientInfo | null>>({});
+  const [templateDialogOpen, setTemplateDialogOpen] = useState(false);
+  const [newTemplateName, setNewTemplateName] = useState('');
+  const [newTemplateContent, setNewTemplateContent] = useState('');
+  const { toast } = useToast();
 
-  const webhookUrl = `${window.location.origin}/api/webhooks/textbee`;
+  const webhookUrl = `${window.location.origin}/api/sms/webhook`;
   const deviceId = '6941471afa641934d1373756';
 
-  // Fetch client info for all phone numbers
-  const phones = conversations.map(c => c.phone);
-  
-  const { data: clientsData } = useQuery<{ success: boolean; data: Record<string, ClientInfo | null> }>({
-    queryKey: ['/api/clients/search-by-phones', phones],
-    queryFn: async () => {
-      const response = await apiRequest('POST', '/api/clients/search-by-phones', { phones });
-      return response.json();
-    },
-    enabled: phones.length > 0,
-    staleTime: 1000 * 60 * 5,
+  // Fetch SMS messages from API
+  const { data: messagesResponse, isLoading: messagesLoading } = useQuery<{ success: boolean; data: SmsMessage[] }>({
+    queryKey: ['/api/sms/messages'],
+    refetchInterval: 10000, // Poll every 10 seconds
   });
 
-  // Update conversations with client names when data arrives
-  useEffect(() => {
-    if (clientsData?.success && clientsData.data) {
-      setClientsMap(clientsData.data);
-      
-      setConversations(prev => prev.map(conv => {
-        const client = clientsData.data[conv.phone];
-        if (client) {
-          return {
-            ...conv,
-            clientName: client.name,
-            clientId: client.id,
-          };
-        }
-        return conv;
-      }));
-    }
-  }, [clientsData]);
+  // Fetch SMS templates
+  const { data: templatesResponse } = useQuery<{ success: boolean; data: SmsTemplate[] }>({
+    queryKey: ['/api/sms/templates'],
+  });
 
-  // Update selected conversation when conversations change
-  useEffect(() => {
-    if (selectedConversation) {
-      const updated = conversations.find(c => c.id === selectedConversation.id);
-      if (updated) {
-        setSelectedConversation(updated);
+  const messages = messagesResponse?.data || [];
+  const templates = templatesResponse?.data || [];
+
+  // Group messages by phone into conversations
+  const conversations = useMemo(() => {
+    const byPhone: Record<string, SmsMessage[]> = {};
+    
+    messages.forEach(msg => {
+      if (!byPhone[msg.phone]) {
+        byPhone[msg.phone] = [];
       }
-    }
-  }, [conversations]);
+      byPhone[msg.phone].push(msg);
+    });
+    
+    return Object.entries(byPhone).map(([phone, msgs]) => {
+      const sortedMsgs = [...msgs].sort((a, b) => 
+        new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()
+      );
+      const lastMsg = sortedMsgs[sortedMsgs.length - 1];
+      
+      return {
+        phone,
+        clientName: lastMsg?.clientName || undefined,
+        clientId: lastMsg?.clientId || undefined,
+        lastMessage: lastMsg?.message || '',
+        lastMessageTime: new Date(lastMsg?.createdAt || Date.now()),
+        messages: sortedMsgs,
+      } as SmsConversation;
+    }).sort((a, b) => b.lastMessageTime.getTime() - a.lastMessageTime.getTime());
+  }, [messages]);
+
+  const selectedConversation = selectedPhone 
+    ? conversations.find(c => c.phone === selectedPhone) 
+    : null;
+
+  // Send SMS mutation
+  const sendSmsMutation = useMutation({
+    mutationFn: async (data: { phone: string; message: string }) => {
+      return apiRequest('/api/sms/send', {
+        method: 'POST',
+        body: JSON.stringify(data),
+        headers: { 'Content-Type': 'application/json' },
+      });
+    },
+    onSuccess: () => {
+      toast({ title: "SMS отправлена", description: "Сообщение сохранено (тестовый режим)" });
+      setMessageInput('');
+      queryClient.invalidateQueries({ queryKey: ['/api/sms/messages'] });
+    },
+    onError: (error: any) => {
+      toast({ title: "Ошибка", description: error.message, variant: "destructive" });
+    },
+  });
+
+  // Create template mutation
+  const createTemplateMutation = useMutation({
+    mutationFn: async (data: { name: string; content: string }) => {
+      return apiRequest('/api/sms/templates', {
+        method: 'POST',
+        body: JSON.stringify(data),
+        headers: { 'Content-Type': 'application/json' },
+      });
+    },
+    onSuccess: () => {
+      toast({ title: "Шаблон создан" });
+      setTemplateDialogOpen(false);
+      setNewTemplateName('');
+      setNewTemplateContent('');
+      queryClient.invalidateQueries({ queryKey: ['/api/sms/templates'] });
+    },
+    onError: (error: any) => {
+      toast({ title: "Ошибка", description: error.message, variant: "destructive" });
+    },
+  });
+
+  // Delete template mutation
+  const deleteTemplateMutation = useMutation({
+    mutationFn: async (id: number) => {
+      return apiRequest(`/api/sms/templates/${id}`, { method: 'DELETE' });
+    },
+    onSuccess: () => {
+      toast({ title: "Шаблон удален" });
+      queryClient.invalidateQueries({ queryKey: ['/api/sms/templates'] });
+    },
+  });
+
+  const handleSendMessage = () => {
+    if (!selectedPhone || !messageInput.trim()) return;
+    sendSmsMutation.mutate({ phone: selectedPhone, message: messageInput.trim() });
+  };
 
   const handleCopyWebhook = () => {
     navigator.clipboard.writeText(webhookUrl);
@@ -155,11 +172,15 @@ export default function SmsMonitoring() {
     setTimeout(() => setCopied(false), 2000);
   };
 
+  // Calculate stats
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  
   const stats = {
-    sentToday: 0,
-    receivedToday: 0,
-    deliveryRate: 0,
-    totalMessages: 4,
+    sentToday: messages.filter(m => m.direction === 'outgoing' && new Date(m.createdAt) >= today).length,
+    receivedToday: messages.filter(m => m.direction === 'incoming' && new Date(m.createdAt) >= today).length,
+    deliveryRate: messages.length > 0 ? Math.round((messages.filter(m => m.status === 'delivered' || m.status === 'sent').length / messages.length) * 100) : 0,
+    totalMessages: messages.length,
   };
 
   return (
@@ -243,52 +264,56 @@ export default function SmsMonitoring() {
                   </div>
                 </div>
                 <ScrollArea className="flex-1">
-                  {conversations.map((conv) => (
-                    <div
-                      key={conv.id}
-                      className={cn(
-                        "flex items-center gap-3 p-4 cursor-pointer hover-elevate transition-colors border-l-2",
-                        selectedConversation?.id === conv.id 
-                          ? "bg-muted border-l-primary" 
-                          : "border-l-transparent"
-                      )}
-                      onClick={() => setSelectedConversation(conv)}
-                      data-testid={`conversation-${conv.id}`}
-                    >
-                      <Avatar className="h-10 w-10">
-                        <AvatarFallback className="bg-primary/10 text-primary">
-                          {conv.clientName ? getInitials(conv.clientName) : <Phone className="h-4 w-4" />}
-                        </AvatarFallback>
-                      </Avatar>
-                      <div className="flex-1 min-w-0">
-                        <div className="flex items-center justify-between gap-2">
-                          <div className="min-w-0">
-                            {conv.clientName ? (
-                              <span className="font-medium text-sm truncate block" data-testid={`client-name-${conv.id}`}>
-                                {conv.clientName}
-                              </span>
-                            ) : (
-                              <span className="font-medium text-sm truncate block">{conv.phone}</span>
-                            )}
-                          </div>
-                          <span className="text-xs text-muted-foreground shrink-0">
-                            {formatDate(conv.lastMessageTime)}
-                          </span>
-                        </div>
-                        {conv.clientName && (
-                          <p className="text-xs text-muted-foreground font-mono truncate">
-                            {conv.phone}
-                          </p>
-                        )}
-                        <p className="text-sm text-muted-foreground truncate">
-                          {conv.lastMessage}
-                        </p>
-                      </div>
-                      {conv.unread && (
-                        <div className="h-2 w-2 rounded-full bg-primary shrink-0" />
-                      )}
+                  {conversations.length === 0 ? (
+                    <div className="p-8 text-center text-muted-foreground">
+                      <MessageSquare className="h-8 w-8 mx-auto mb-2 opacity-50" />
+                      <p className="text-sm">Нет сообщений</p>
                     </div>
-                  ))}
+                  ) : (
+                    conversations.map((conv) => (
+                      <div
+                        key={conv.phone}
+                        className={cn(
+                          "flex items-center gap-3 p-4 cursor-pointer hover-elevate transition-colors border-l-2",
+                          selectedPhone === conv.phone 
+                            ? "bg-muted border-l-primary" 
+                            : "border-l-transparent"
+                        )}
+                        onClick={() => setSelectedPhone(conv.phone)}
+                        data-testid={`conversation-${conv.phone}`}
+                      >
+                        <Avatar className="h-10 w-10">
+                          <AvatarFallback className="bg-primary/10 text-primary">
+                            {conv.clientName ? getInitials(conv.clientName) : <Phone className="h-4 w-4" />}
+                          </AvatarFallback>
+                        </Avatar>
+                        <div className="flex-1 min-w-0">
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="min-w-0">
+                              {conv.clientName ? (
+                                <span className="font-medium text-sm truncate block" data-testid={`client-name-${conv.phone}`}>
+                                  {conv.clientName}
+                                </span>
+                              ) : (
+                                <span className="font-medium text-sm truncate block">{conv.phone}</span>
+                              )}
+                            </div>
+                            <span className="text-xs text-muted-foreground shrink-0">
+                              {formatDate(conv.lastMessageTime)}
+                            </span>
+                          </div>
+                          {conv.clientName && (
+                            <p className="text-xs text-muted-foreground font-mono truncate">
+                              {conv.phone}
+                            </p>
+                          )}
+                          <p className="text-sm text-muted-foreground truncate">
+                            {conv.lastMessage}
+                          </p>
+                        </div>
+                      </div>
+                    ))
+                  )}
                 </ScrollArea>
               </div>
 
@@ -348,14 +373,14 @@ export default function SmsMonitoring() {
                                   : "bg-muted"
                               )}
                             >
-                              <p className="text-sm">{msg.text}</p>
+                              <p className="text-sm">{msg.message}</p>
                               <p className={cn(
                                 "text-xs mt-1",
                                 msg.direction === 'outgoing' 
                                   ? "text-primary-foreground/70" 
                                   : "text-muted-foreground"
                               )}>
-                                {formatTime(msg.timestamp)}
+                                {formatTime(new Date(msg.createdAt))}
                               </p>
                             </div>
                           </div>
@@ -369,11 +394,21 @@ export default function SmsMonitoring() {
                           placeholder="Введите сообщение..."
                           value={messageInput}
                           onChange={(e) => setMessageInput(e.target.value)}
+                          onKeyDown={(e) => e.key === 'Enter' && handleSendMessage()}
                           className="flex-1"
                           data-testid="input-message"
                         />
-                        <Button size="icon" data-testid="button-send-message">
-                          <Send className="h-4 w-4" />
+                        <Button 
+                          size="icon" 
+                          onClick={handleSendMessage}
+                          disabled={sendSmsMutation.isPending || !messageInput.trim()}
+                          data-testid="button-send-message"
+                        >
+                          {sendSmsMutation.isPending ? (
+                            <RefreshCw className="h-4 w-4 animate-spin" />
+                          ) : (
+                            <Send className="h-4 w-4" />
+                          )}
                         </Button>
                       </div>
                     </div>
@@ -432,37 +467,35 @@ export default function SmsMonitoring() {
             <CardHeader>
               <CardTitle>Последние события</CardTitle>
               <CardDescription>
-                Уведомления, полученные от TextBee
+                Входящие сообщения от клиентов
               </CardDescription>
             </CardHeader>
             <CardContent>
               <div className="space-y-3">
-                {mockWebhookEvents.length === 0 ? (
+                {messages.filter(m => m.direction === 'incoming').length === 0 ? (
                   <p className="text-muted-foreground text-center py-8">
-                    Нет событий
+                    Нет входящих сообщений
                   </p>
                 ) : (
-                  mockWebhookEvents.map((event) => (
+                  messages.filter(m => m.direction === 'incoming').slice(0, 10).map((msg) => (
                     <div 
-                      key={event.id} 
+                      key={msg.id} 
                       className="flex items-start justify-between gap-4 p-3 rounded-lg bg-muted/50"
-                      data-testid={`webhook-event-${event.id}`}
+                      data-testid={`webhook-event-${msg.id}`}
                     >
                       <div className="flex items-start gap-3">
                         <Badge variant="secondary" className="shrink-0">
-                          {event.type}
+                          SMS
                         </Badge>
                         <div>
-                          <p className="text-sm">
-                            {event.phone}: {event.message}
+                          <p className="text-sm font-medium">{msg.clientName || msg.phone}</p>
+                          <p className="text-sm text-muted-foreground">
+                            {msg.message}
                           </p>
                         </div>
                       </div>
                       <span className="text-xs text-muted-foreground shrink-0">
-                        {event.timestamp.toLocaleDateString('ru-RU', { 
-                          day: 'numeric', 
-                          month: 'short' 
-                        })}, {formatTime(event.timestamp)}
+                        {formatDate(new Date(msg.createdAt))}
                       </span>
                     </div>
                   ))
@@ -473,6 +506,53 @@ export default function SmsMonitoring() {
         </TabsContent>
 
         <TabsContent value="settings" className="space-y-4">
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2">
+                <MessageSquare className="h-5 w-5" />
+                Шаблоны сообщений
+              </CardTitle>
+              <CardDescription>
+                Управляйте шаблонами для быстрой отправки SMS
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <Button onClick={() => setTemplateDialogOpen(true)} data-testid="button-new-template">
+                <Plus className="h-4 w-4 mr-2" />
+                Новый шаблон
+              </Button>
+
+              {templates.length === 0 ? (
+                <p className="text-muted-foreground text-center py-8">
+                  Нет шаблонов. Создайте первый шаблон для быстрой отправки SMS.
+                </p>
+              ) : (
+                <div className="space-y-3">
+                  {templates.map((template) => (
+                    <div 
+                      key={template.id} 
+                      className="flex items-start justify-between gap-4 p-4 rounded-lg border"
+                      data-testid={`template-item-${template.id}`}
+                    >
+                      <div className="flex-1 min-w-0">
+                        <h4 className="font-medium">{template.name}</h4>
+                        <p className="text-sm text-muted-foreground mt-1">{template.content}</p>
+                      </div>
+                      <Button 
+                        size="icon" 
+                        variant="ghost"
+                        onClick={() => deleteTemplateMutation.mutate(template.id)}
+                        data-testid={`button-delete-template-${template.id}`}
+                      >
+                        <Trash2 className="h-4 w-4 text-destructive" />
+                      </Button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </CardContent>
+          </Card>
+
           <Card>
             <CardHeader>
               <CardTitle className="flex items-center gap-2">
@@ -498,19 +578,6 @@ export default function SmsMonitoring() {
 
               <div className="space-y-4">
                 <div>
-                  <label className="text-sm font-medium mb-2 block">API ключ</label>
-                  <Input 
-                    type="password" 
-                    value="••••••••••••••••••" 
-                    readOnly 
-                    data-testid="input-api-key"
-                  />
-                  <p className="text-xs text-muted-foreground mt-1">
-                    API ключ настроен
-                  </p>
-                </div>
-
-                <div>
                   <label className="text-sm font-medium mb-2 block">ID устройства</label>
                   <div className="flex gap-2">
                     <Input 
@@ -532,18 +599,57 @@ export default function SmsMonitoring() {
                   </div>
                 </div>
               </div>
-
-              <Separator />
-
-              <div className="flex justify-end">
-                <Button variant="outline" data-testid="button-edit-settings">
-                  Изменить
-                </Button>
-              </div>
             </CardContent>
           </Card>
         </TabsContent>
       </Tabs>
+
+      <Dialog open={templateDialogOpen} onOpenChange={setTemplateDialogOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Новый шаблон</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-4">
+            <div>
+              <label className="text-sm font-medium mb-2 block">Название</label>
+              <Input
+                value={newTemplateName}
+                onChange={(e) => setNewTemplateName(e.target.value)}
+                placeholder="Например: Подтверждение записи"
+                data-testid="input-new-template-name"
+              />
+            </div>
+            <div>
+              <label className="text-sm font-medium mb-2 block">Текст сообщения</label>
+              <Textarea
+                value={newTemplateContent}
+                onChange={(e) => setNewTemplateContent(e.target.value)}
+                placeholder="Введите текст шаблона..."
+                rows={4}
+                data-testid="textarea-new-template-content"
+              />
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setTemplateDialogOpen(false)}>
+              Отмена
+            </Button>
+            <Button
+              onClick={() => {
+                if (newTemplateName.trim() && newTemplateContent.trim()) {
+                  createTemplateMutation.mutate({
+                    name: newTemplateName.trim(),
+                    content: newTemplateContent.trim(),
+                  });
+                }
+              }}
+              disabled={!newTemplateName.trim() || !newTemplateContent.trim() || createTemplateMutation.isPending}
+            >
+              {createTemplateMutation.isPending ? "Сохранение..." : "Сохранить"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

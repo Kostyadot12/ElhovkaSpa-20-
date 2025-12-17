@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { format } from "date-fns";
 import { ru } from "date-fns/locale";
-import { Phone, User, MapPin, Clock, Calendar, CheckCircle2, XCircle, AlertCircle, Download, RefreshCw, MessageSquare, Send } from "lucide-react";
+import { Phone, User, MapPin, Clock, Calendar, CheckCircle2, XCircle, AlertCircle, Download, RefreshCw, MessageSquare, Send, Plus, X } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -84,6 +84,9 @@ export default function Confirmations() {
   const [smsDialogOpen, setSmsDialogOpen] = useState(false);
   const [smsBooking, setSmsBooking] = useState<BookingRecord | null>(null);
   const [smsMessage, setSmsMessage] = useState("");
+  const [showNewTemplate, setShowNewTemplate] = useState(false);
+  const [newTemplateName, setNewTemplateName] = useState("");
+  const [newTemplateContent, setNewTemplateContent] = useState("");
   const { toast } = useToast();
 
   const { startDate, endDate } = getDateRangeTimestamps(dateRange);
@@ -156,6 +159,35 @@ export default function Confirmations() {
       });
     },
   });
+
+  // Create template mutation
+  const createTemplateMutation = useMutation({
+    mutationFn: async (data: { name: string; content: string }) => {
+      return apiRequest('/api/sms/templates', {
+        method: 'POST',
+        body: JSON.stringify(data),
+        headers: { 'Content-Type': 'application/json' },
+      });
+    },
+    onSuccess: () => {
+      toast({ title: "Шаблон создан" });
+      setShowNewTemplate(false);
+      setNewTemplateName("");
+      setNewTemplateContent("");
+      queryClient.invalidateQueries({ queryKey: ['/api/sms/templates'] });
+    },
+    onError: (error: any) => {
+      toast({ title: "Ошибка", description: error.message, variant: "destructive" });
+    },
+  });
+
+  const handleCreateTemplate = () => {
+    if (!newTemplateName.trim() || !newTemplateContent.trim()) return;
+    createTemplateMutation.mutate({
+      name: newTemplateName.trim(),
+      content: newTemplateContent.trim(),
+    });
+  };
 
   const handleOpenSmsDialog = (booking: BookingRecord, e: React.MouseEvent) => {
     e.stopPropagation();
@@ -642,9 +674,64 @@ export default function Confirmations() {
                 </span>
               </div>
 
-              {templates.length > 0 && (
-                <div className="space-y-2">
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
                   <label className="text-sm font-medium">Шаблоны:</label>
+                  {!showNewTemplate && (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => setShowNewTemplate(true)}
+                      data-testid="button-add-template"
+                    >
+                      <Plus className="h-4 w-4 mr-1" />
+                      Добавить
+                    </Button>
+                  )}
+                </div>
+                
+                {showNewTemplate ? (
+                  <div className="p-3 border rounded-lg space-y-3 bg-muted/50">
+                    <div className="flex items-center justify-between">
+                      <span className="text-sm font-medium">Новый шаблон</span>
+                      <Button
+                        size="icon"
+                        variant="ghost"
+                        className="h-6 w-6"
+                        onClick={() => {
+                          setShowNewTemplate(false);
+                          setNewTemplateName("");
+                          setNewTemplateContent("");
+                        }}
+                      >
+                        <X className="h-4 w-4" />
+                      </Button>
+                    </div>
+                    <input
+                      type="text"
+                      placeholder="Название шаблона"
+                      value={newTemplateName}
+                      onChange={(e) => setNewTemplateName(e.target.value)}
+                      className="w-full px-3 py-2 text-sm border rounded-md bg-background"
+                      data-testid="input-template-name"
+                    />
+                    <Textarea
+                      placeholder="Текст шаблона..."
+                      value={newTemplateContent}
+                      onChange={(e) => setNewTemplateContent(e.target.value)}
+                      rows={2}
+                      data-testid="textarea-template-content"
+                    />
+                    <Button
+                      size="sm"
+                      onClick={handleCreateTemplate}
+                      disabled={!newTemplateName.trim() || !newTemplateContent.trim() || createTemplateMutation.isPending}
+                      data-testid="button-save-template"
+                    >
+                      {createTemplateMutation.isPending ? "Сохранение..." : "Сохранить шаблон"}
+                    </Button>
+                  </div>
+                ) : templates.length > 0 ? (
                   <div className="flex flex-wrap gap-2">
                     {templates.filter(t => t.isActive).map((template) => (
                       <Button
@@ -658,8 +745,12 @@ export default function Confirmations() {
                       </Button>
                     ))}
                   </div>
-                </div>
-              )}
+                ) : (
+                  <p className="text-sm text-muted-foreground">
+                    Нет шаблонов. Нажмите "Добавить" чтобы создать.
+                  </p>
+                )}
+              </div>
 
               <div className="space-y-2">
                 <label className="text-sm font-medium">Сообщение:</label>
