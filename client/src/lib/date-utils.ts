@@ -8,6 +8,8 @@ export interface DateRange {
 
 export type DatePreset = 
   | "today"
+  | "tomorrow"
+  | "day-after-tomorrow"
   | "yesterday"
   | "this-week"
   | "last-week"
@@ -31,6 +33,16 @@ function getYesterday(): Date {
   return new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
 }
 
+function getTomorrow(): Date {
+  const now = new Date();
+  return new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+}
+
+function getDayAfterTomorrow(): Date {
+  const now = new Date();
+  return new Date(now.getFullYear(), now.getMonth(), now.getDate() + 2);
+}
+
 export const DATE_PRESETS: DatePresetOption[] = [
   {
     label: "Сегодня",
@@ -38,6 +50,22 @@ export const DATE_PRESETS: DatePresetOption[] = [
     getRange: () => {
       const today = getToday();
       return { from: today, to: today };
+    },
+  },
+  {
+    label: "Завтра",
+    value: "tomorrow",
+    getRange: () => {
+      const tomorrow = getTomorrow();
+      return { from: tomorrow, to: tomorrow };
+    },
+  },
+  {
+    label: "Послезавтра",
+    value: "day-after-tomorrow",
+    getRange: () => {
+      const dayAfterTomorrow = getDayAfterTomorrow();
+      return { from: dayAfterTomorrow, to: dayAfterTomorrow };
     },
   },
   {
