@@ -122,12 +122,9 @@ export default function SmsMonitoring() {
 
   // Send SMS mutation
   const sendSmsMutation = useMutation({
-    mutationFn: async (data: { phone: string; message: string }) => {
-      return apiRequest('/api/sms/send', {
-        method: 'POST',
-        body: JSON.stringify(data),
-        headers: { 'Content-Type': 'application/json' },
-      });
+    mutationFn: async (data: { phone: string; message: string; clientName?: string }) => {
+      const response = await apiRequest('POST', '/api/sms/send', data);
+      return response.json();
     },
     onSuccess: (data: any) => {
       toast({ 
@@ -145,11 +142,8 @@ export default function SmsMonitoring() {
   // Create template mutation
   const createTemplateMutation = useMutation({
     mutationFn: async (data: { name: string; content: string }) => {
-      return apiRequest('/api/sms/templates', {
-        method: 'POST',
-        body: JSON.stringify(data),
-        headers: { 'Content-Type': 'application/json' },
-      });
+      const response = await apiRequest('POST', '/api/sms/templates', data);
+      return response.json();
     },
     onSuccess: () => {
       toast({ title: "Шаблон создан" });
@@ -166,7 +160,8 @@ export default function SmsMonitoring() {
   // Delete template mutation
   const deleteTemplateMutation = useMutation({
     mutationFn: async (id: number) => {
-      return apiRequest(`/api/sms/templates/${id}`, { method: 'DELETE' });
+      const response = await apiRequest('DELETE', `/api/sms/templates/${id}`);
+      return response.json();
     },
     onSuccess: () => {
       toast({ title: "Шаблон удален" });
@@ -177,7 +172,8 @@ export default function SmsMonitoring() {
   // Sync received SMS mutation
   const syncSmsMutation = useMutation({
     mutationFn: async () => {
-      return apiRequest('/api/sms/sync-received', { method: 'POST' });
+      const response = await apiRequest('POST', '/api/sms/sync-received');
+      return response.json();
     },
     onSuccess: (data: any) => {
       toast({ 
@@ -193,7 +189,11 @@ export default function SmsMonitoring() {
 
   const handleSendMessage = () => {
     if (!selectedPhone || !messageInput.trim()) return;
-    sendSmsMutation.mutate({ phone: selectedPhone, message: messageInput.trim() });
+    sendSmsMutation.mutate({ 
+      phone: selectedPhone, 
+      message: messageInput.trim(),
+      clientName: selectedConversation?.clientName,
+    });
   };
 
   const handleCopyWebhook = () => {

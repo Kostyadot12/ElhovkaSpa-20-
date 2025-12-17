@@ -140,22 +140,18 @@ export default function Confirmations() {
   // Send SMS mutation
   const sendSmsMutation = useMutation({
     mutationFn: async (data: { phone: string; message: string; bookingId: number; clientId?: number; clientName?: string }) => {
-      return apiRequest('/api/sms/send', {
-        method: 'POST',
-        body: JSON.stringify(data),
-        headers: { 'Content-Type': 'application/json' },
-      });
+      const response = await apiRequest('POST', '/api/sms/send', data);
+      return response.json();
     },
     onSuccess: () => {
       toast({
         title: "SMS отправлена",
-        description: "Сообщение успешно сохранено (тестовый режим)",
+        description: "Сообщение успешно отправлено клиенту",
       });
       setSmsDialogOpen(false);
       setSmsMessage("");
       setSmsBooking(null);
       queryClient.invalidateQueries({ queryKey: ['/api/sms/messages'] });
-      queryClient.invalidateQueries({ queryKey: ['/api/sms/chats'] });
     },
     onError: (error: any) => {
       toast({
@@ -169,11 +165,8 @@ export default function Confirmations() {
   // Create template mutation
   const createTemplateMutation = useMutation({
     mutationFn: async (data: { name: string; content: string }) => {
-      return apiRequest('/api/sms/templates', {
-        method: 'POST',
-        body: JSON.stringify(data),
-        headers: { 'Content-Type': 'application/json' },
-      });
+      const response = await apiRequest('POST', '/api/sms/templates', data);
+      return response.json();
     },
     onSuccess: () => {
       toast({ title: "Шаблон создан" });
@@ -190,11 +183,8 @@ export default function Confirmations() {
   // Confirm booking mutation
   const confirmBookingMutation = useMutation({
     mutationFn: async (data: { bookingId: number; companyId: number }) => {
-      return apiRequest('/api/confirmations', {
-        method: 'POST',
-        body: JSON.stringify(data),
-        headers: { 'Content-Type': 'application/json' },
-      });
+      const response = await apiRequest('POST', '/api/confirmations', data);
+      return response.json();
     },
     onSuccess: () => {
       toast({ title: "Запись подтверждена" });
