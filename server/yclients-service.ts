@@ -1423,11 +1423,15 @@ export class YClientsService {
       updatePayload.save_if_busy = true;
       
       // Convert datetime from Unix timestamp to string format if needed
-      // YClients stores datetime as Unix timestamp in UTC, but API expects Moscow time (UTC+3)
+      // YClients stores datetime as Unix timestamp in UTC, but API expects local time for the branch
       if (typeof updatePayload.datetime === 'number') {
-        // Add 3 hours offset for Moscow timezone (UTC+3)
-        const moscowOffsetMs = 3 * 60 * 60 * 1000;
-        const date = new Date(updatePayload.datetime * 1000 + moscowOffsetMs);
+        // Get timezone offset for this company from DB (default to 3 = Moscow)
+        const company = await storage.getCompanyById(companyId);
+        const timezoneOffset = company?.timezoneOffset ?? 3;
+        
+        // Add timezone offset (e.g., 3 hours for Moscow, 5 hours for Ufa)
+        const offsetMs = timezoneOffset * 60 * 60 * 1000;
+        const date = new Date(updatePayload.datetime * 1000 + offsetMs);
         const year = date.getUTCFullYear();
         const month = String(date.getUTCMonth() + 1).padStart(2, '0');
         const day = String(date.getUTCDate()).padStart(2, '0');
@@ -1435,6 +1439,7 @@ export class YClientsService {
         const minutes = String(date.getUTCMinutes()).padStart(2, '0');
         const seconds = String(date.getUTCSeconds()).padStart(2, '0');
         updatePayload.datetime = `${year}-${month}-${day} ${hours}:${minutes}:${seconds}`;
+        console.log(`[YClients] Using timezone offset UTC+${timezoneOffset} for company ${companyId}`);
       }
 
       console.log(`[YClients] Sending full payload with attendance=${attendance}, datetime=${updatePayload.datetime}`);
