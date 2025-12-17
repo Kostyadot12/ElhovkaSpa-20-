@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { format } from "date-fns";
 import { ru } from "date-fns/locale";
-import { Phone, User, MapPin, Clock, Calendar, CheckCircle2, XCircle, AlertCircle, Download, RefreshCw, MessageSquare, Send, Plus, X } from "lucide-react";
+import { Phone, User, MapPin, Clock, Calendar, CheckCircle2, XCircle, AlertCircle, Download, RefreshCw, MessageSquare, Send, Plus, X, ThumbsUp } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -125,6 +125,12 @@ export default function Confirmations() {
 
   const bookings = bookingsResponse?.data || [];
 
+  // Fetch confirmed booking IDs
+  const { data: confirmedIdsResponse } = useQuery<{ success: boolean; data: number[] }>({
+    queryKey: ['/api/confirmations/booking-ids'],
+  });
+  const confirmedBookingIds = new Set(confirmedIdsResponse?.data || []);
+
   // SMS Templates query
   const { data: templatesResponse } = useQuery<{ success: boolean; data: SmsTemplate[] }>({
     queryKey: ['/api/sms/templates'],
@@ -175,6 +181,24 @@ export default function Confirmations() {
       setNewTemplateName("");
       setNewTemplateContent("");
       queryClient.invalidateQueries({ queryKey: ['/api/sms/templates'] });
+    },
+    onError: (error: any) => {
+      toast({ title: "Ошибка", description: error.message, variant: "destructive" });
+    },
+  });
+
+  // Confirm booking mutation
+  const confirmBookingMutation = useMutation({
+    mutationFn: async (data: { bookingId: number; companyId: number }) => {
+      return apiRequest('/api/confirmations', {
+        method: 'POST',
+        body: JSON.stringify(data),
+        headers: { 'Content-Type': 'application/json' },
+      });
+    },
+    onSuccess: () => {
+      toast({ title: "Запись подтверждена" });
+      queryClient.invalidateQueries({ queryKey: ['/api/confirmations/booking-ids'] });
     },
     onError: (error: any) => {
       toast({ title: "Ошибка", description: error.message, variant: "destructive" });
@@ -382,20 +406,24 @@ export default function Confirmations() {
     setSelectedPreset(preset || "custom");
   };
 
-  const sortedBookings = [...bookings].sort((a, b) => {
-    const statusOrder: Record<ConfirmationStatus, number> = {
-      'waiting': 0,
-      'confirmed': 1,
-      'attended': 2,
-      'no-show': 3,
-    };
-    const statusA = getStatus(a);
-    const statusB = getStatus(b);
-    if (statusOrder[statusA] !== statusOrder[statusB]) {
-      return statusOrder[statusA] - statusOrder[statusB];
-    }
+  // Filter out locally confirmed bookings - only show waiting ones
+  const waitingBookings = bookings.filter(b => {
+    const status = getStatus(b);
+    // Show only waiting bookings that are not locally confirmed
+    return status === 'waiting' && !confirmedBookingIds.has(b.id);
+  });
+
+  const sortedBookings = [...waitingBookings].sort((a, b) => {
     return a.datetime - b.datetime;
   });
+
+  const handleConfirmBooking = (booking: BookingRecord, e: React.MouseEvent) => {
+    e.stopPropagation();
+    confirmBookingMutation.mutate({
+      bookingId: booking.id,
+      companyId: booking.company_id,
+    });
+  };
 
   return (
     <div className="space-y-8">
@@ -625,17 +653,32 @@ export default function Confirmations() {
                       {serviceName}
                     </p>
 
-                    {status === 'waiting' && clientPhone && (
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        className="w-full mt-2"
-                        onClick={(e) => handleOpenSmsDialog(booking, e)}
-                        data-testid={`button-send-sms-${booking.id}`}
-                      >
-                        <MessageSquare className="h-4 w-4 mr-2" />
-                        Отправить SMS
-                      </Button>
+                    {status === 'waiting' && (
+                      <div className="flex gap-2 mt-2">
+                        {clientPhone && (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="flex-1"
+                            onClick={(e) => handleOpenSmsDialog(booking, e)}
+                            data-testid={`button-send-sms-${booking.id}`}
+                          >
+                            <MessageSquare className="h-4 w-4 mr-1" />
+                            SMS
+                          </Button>
+                        )}
+                        <Button
+                          size="sm"
+                          variant="default"
+                          className="flex-1 bg-green-600 hover:bg-green-700"
+                          onClick={(e) => handleConfirmBooking(booking, e)}
+                          disabled={confirmBookingMutation.isPending}
+                          data-testid={`button-confirm-${booking.id}`}
+                        >
+                          <ThumbsUp className="h-4 w-4 mr-1" />
+                          Подтверждено
+                        </Button>
+                      </div>
                     )}
                   </div>
                 </CardContent>

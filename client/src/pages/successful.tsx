@@ -1,0 +1,350 @@
+import { useState, useMemo } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { format } from "date-fns";
+import { ru } from "date-fns/locale";
+import { Phone, User, MapPin, Clock, Calendar, CheckCircle2, Download, RefreshCw } from "lucide-react";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { ScrollArea } from "@/components/ui/scroll-area";
+import { Separator } from "@/components/ui/separator";
+import { DateRangeSelector } from "@/components/date-range-selector";
+import { DateRange, DatePreset, DATE_PRESETS } from "@/lib/date-utils";
+import { BookingRecord, YClientsApiResponse, Company } from "@shared/schema";
+
+function formatBookingTime(timestamp: number): string {
+  const date = new Date(timestamp * 1000);
+  return format(date, "HH:mm", { locale: ru });
+}
+
+function formatBookingDate(timestamp: number): string {
+  const date = new Date(timestamp * 1000);
+  return format(date, "d MMM", { locale: ru });
+}
+
+function getDateRangeTimestamps(range: DateRange): { startDate: string; endDate: string } {
+  const start = new Date(range.from);
+  start.setHours(0, 0, 0, 0);
+  const startTimestamp = Math.floor(start.getTime() / 1000);
+
+  const end = new Date(range.to);
+  end.setHours(23, 59, 59, 999);
+  const endTimestamp = Math.floor(end.getTime() / 1000);
+
+  return {
+    startDate: startTimestamp.toString(),
+    endDate: endTimestamp.toString(),
+  };
+}
+
+function formatDateForAPI(date: Date): string {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+export default function Successful() {
+  const todayPreset = DATE_PRESETS.find((p) => p.id === "today");
+  const [dateRange, setDateRange] = useState<DateRange>(
+    todayPreset?.getRange() || { from: new Date(), to: new Date() }
+  );
+  const [selectedPreset, setSelectedPreset] = useState<DatePreset>("today");
+  const [selectedBooking, setSelectedBooking] = useState<BookingRecord | null>(null);
+  const [selectedCompanyId, setSelectedCompanyId] = useState<string>("all");
+
+  const { startDate, endDate } = getDateRangeTimestamps(dateRange);
+
+  const { data: companiesResponse } = useQuery<{
+    success: boolean;
+    data: Company[];
+  }>({
+    queryKey: ["/api/companies"],
+  });
+
+  const companies = companiesResponse?.data || [];
+  const companyMap = new Map(
+    companies.map((c) => [c.id, c.shortTitle || c.publicTitle || c.title])
+  );
+
+  const { data: bookingsResponse, isLoading } = useQuery<
+    YClientsApiResponse<BookingRecord[]>
+  >({
+    queryKey: ["/api/bookings", startDate, endDate, selectedCompanyId],
+    queryFn: async () => {
+      const queryParams = new URLSearchParams({
+        start_date: startDate,
+        end_date: endDate,
+        count: "1000",
+      });
+
+      if (selectedCompanyId !== "all") {
+        queryParams.append("company_id", selectedCompanyId);
+      }
+
+      const response = await fetch(`/api/bookings?${queryParams.toString()}`);
+      if (!response.ok) {
+        throw new Error("Failed to fetch bookings");
+      }
+      return response.json();
+    },
+  });
+
+  const bookings = bookingsResponse?.data || [];
+
+  // Fetch confirmed booking IDs
+  const { data: confirmedIdsResponse } = useQuery<{
+    success: boolean;
+    data: number[];
+  }>({
+    queryKey: ["/api/confirmations/booking-ids"],
+  });
+
+  const confirmedBookingIds = new Set(confirmedIdsResponse?.data || []);
+
+  // Filter only confirmed bookings
+  const confirmedBookings = useMemo(() => {
+    return bookings.filter((b) => confirmedBookingIds.has(b.id));
+  }, [bookings, confirmedBookingIds]);
+
+  const handleDateRangeChange = (range: DateRange, preset?: DatePreset) => {
+    setDateRange(range);
+    setSelectedPreset(preset || "custom");
+  };
+
+  return (
+    <div className="space-y-8">
+      <div>
+        <h1 className="text-3xl font-semibold mb-2">Успешно</h1>
+        <p className="text-muted-foreground">
+          Записи, подтвержденные администратором
+        </p>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-4">
+        <DateRangeSelector
+          value={dateRange}
+          onChange={handleDateRangeChange}
+          selectedPreset={selectedPreset}
+        />
+
+        <Select value={selectedCompanyId} onValueChange={setSelectedCompanyId}>
+          <SelectTrigger className="w-[200px]" data-testid="select-company">
+            <SelectValue placeholder="Все филиалы" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">Все филиалы</SelectItem>
+            {companies.map((company) => (
+              <SelectItem key={company.id} value={company.id.toString()}>
+                {company.shortTitle || company.publicTitle || company.title}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+
+        <Badge
+          variant="secondary"
+          className="text-sm"
+          data-testid="badge-total-records"
+        >
+          Подтверждено: {confirmedBookings.length}
+        </Badge>
+      </div>
+
+      <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+        <Card className="border-green-300 dark:border-green-700" data-testid="card-stat-confirmed">
+          <CardHeader className="flex flex-row items-center justify-between gap-2 space-y-0 pb-2">
+            <CardTitle className="text-sm font-medium text-green-700 dark:text-green-400">
+              Подтверждено сегодня
+            </CardTitle>
+            <CheckCircle2 className="h-4 w-4 text-green-500" />
+          </CardHeader>
+          <CardContent>
+            <div className="text-2xl font-bold text-green-700 dark:text-green-400">
+              {confirmedBookings.length}
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+
+      {isLoading ? (
+        <div className="flex items-center justify-center py-12">
+          <RefreshCw className="h-8 w-8 animate-spin text-muted-foreground" />
+        </div>
+      ) : confirmedBookings.length === 0 ? (
+        <Card>
+          <CardContent className="py-12 text-center">
+            <CheckCircle2 className="h-12 w-12 mx-auto text-muted-foreground mb-4" />
+            <h3 className="text-lg font-medium mb-2">Нет подтвержденных записей</h3>
+            <p className="text-muted-foreground">
+              Подтвержденные записи появятся здесь после того, как вы нажмете
+              кнопку "Подтверждено" в разделе подтверждения
+            </p>
+          </CardContent>
+        </Card>
+      ) : (
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+          {confirmedBookings.map((booking) => {
+            const clientName =
+              booking.client?.name || booking.clients?.[0]?.name || "Клиент не указан";
+            const clientPhone =
+              booking.client?.phone || booking.clients?.[0]?.phone;
+            const services = booking.services || [];
+            const serviceNames = services.map((s) => s.title).join(", ");
+            const totalCost = services.reduce(
+              (sum, s) => sum + (s.cost_to_pay ?? s.cost ?? 0),
+              0
+            );
+            const companyName =
+              companyMap.get(booking.company_id) || "Филиал не указан";
+
+            return (
+              <Card
+                key={booking.id}
+                className="border-green-300 dark:border-green-700 cursor-pointer hover-elevate"
+                onClick={() => setSelectedBooking(booking)}
+                data-testid={`card-booking-${booking.id}`}
+              >
+                <CardHeader className="pb-2">
+                  <div className="flex items-start justify-between gap-2">
+                    <Badge
+                      variant="outline"
+                      className="bg-green-50 text-green-700 border-green-300 dark:bg-green-900/20 dark:text-green-400 dark:border-green-700"
+                    >
+                      Подтверждено
+                    </Badge>
+                    <span className="text-xs text-muted-foreground">
+                      #{booking.id}
+                    </span>
+                  </div>
+                </CardHeader>
+                <CardContent className="space-y-3">
+                  <div>
+                    <h3 className="font-medium truncate">{clientName}</h3>
+                    {clientPhone && (
+                      <p className="text-sm text-muted-foreground flex items-center gap-1">
+                        <Phone className="h-3 w-3" />
+                        {clientPhone.replace(/(\d{3})(\d{3})(\d{2})(\d{2})/, "$1***$3**")}
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="flex items-center gap-2 text-sm">
+                    <Clock className="h-4 w-4 text-muted-foreground" />
+                    <span>{formatBookingTime(booking.datetime)}</span>
+                    <span className="text-muted-foreground">
+                      {formatBookingDate(booking.datetime)}
+                    </span>
+                  </div>
+
+                  <div className="flex items-center gap-2 text-sm">
+                    <MapPin className="h-4 w-4 text-muted-foreground" />
+                    <span className="truncate">{companyName}</span>
+                  </div>
+
+                  {serviceNames && (
+                    <p className="text-xs text-muted-foreground truncate">
+                      {serviceNames}
+                    </p>
+                  )}
+
+                  {totalCost > 0 && (
+                    <p className="text-sm font-medium">{totalCost} ₽</p>
+                  )}
+                </CardContent>
+              </Card>
+            );
+          })}
+        </div>
+      )}
+
+      <Dialog
+        open={!!selectedBooking}
+        onOpenChange={() => setSelectedBooking(null)}
+      >
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle>Детали записи</DialogTitle>
+          </DialogHeader>
+          {selectedBooking && (
+            <ScrollArea className="max-h-[60vh]">
+              <div className="space-y-4">
+                <div className="flex items-center gap-3">
+                  <div className="h-12 w-12 rounded-full bg-green-100 dark:bg-green-900/30 flex items-center justify-center">
+                    <User className="h-6 w-6 text-green-600 dark:text-green-400" />
+                  </div>
+                  <div>
+                    <h3 className="font-medium">
+                      {selectedBooking.client?.name ||
+                        selectedBooking.clients?.[0]?.name ||
+                        "Клиент не указан"}
+                    </h3>
+                    <p className="text-sm text-muted-foreground">
+                      {selectedBooking.client?.phone ||
+                        selectedBooking.clients?.[0]?.phone ||
+                        "Телефон не указан"}
+                    </p>
+                  </div>
+                </div>
+
+                <Separator />
+
+                <div className="grid gap-3">
+                  <div className="flex items-center gap-2">
+                    <Calendar className="h-4 w-4 text-muted-foreground" />
+                    <span>
+                      {format(
+                        new Date(selectedBooking.datetime * 1000),
+                        "d MMMM yyyy, HH:mm",
+                        { locale: ru }
+                      )}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <MapPin className="h-4 w-4 text-muted-foreground" />
+                    <span>
+                      {companyMap.get(selectedBooking.company_id) ||
+                        "Филиал не указан"}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <User className="h-4 w-4 text-muted-foreground" />
+                    <span>
+                      Мастер: {selectedBooking.staff?.name || "Не указан"}
+                    </span>
+                  </div>
+                </div>
+
+                <Separator />
+
+                <div>
+                  <h4 className="font-medium mb-2">Услуги</h4>
+                  <div className="space-y-2">
+                    {selectedBooking.services?.map((service, idx) => (
+                      <div
+                        key={idx}
+                        className="flex justify-between text-sm"
+                      >
+                        <span>{service.title}</span>
+                        <span className="font-medium">
+                          {service.cost_to_pay ?? service.cost ?? 0} ₽
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                <Badge className="bg-green-100 text-green-700 border-green-300 dark:bg-green-900/20 dark:text-green-400">
+                  <CheckCircle2 className="h-3 w-3 mr-1" />
+                  Подтверждено
+                </Badge>
+              </div>
+            </ScrollArea>
+          )}
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}

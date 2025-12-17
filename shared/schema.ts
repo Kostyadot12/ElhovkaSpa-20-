@@ -439,6 +439,23 @@ export interface AdminAnalyticsResponse {
   };
 }
 
+// Local Confirmations (когда администратор нажимает кнопку "Подтвердить")
+export const localConfirmations = pgTable("local_confirmations", {
+  id: serial("id").primaryKey(),
+  bookingId: integer("booking_id").notNull().unique(),
+  companyId: integer("company_id").notNull(),
+  confirmedAt: timestamp("confirmed_at").defaultNow().notNull(),
+  confirmedBy: text("confirmed_by"), // имя администратора (опционально)
+});
+
+export const insertLocalConfirmationSchema = createInsertSchema(localConfirmations).omit({
+  id: true,
+  confirmedAt: true,
+});
+
+export type InsertLocalConfirmation = z.infer<typeof insertLocalConfirmationSchema>;
+export type LocalConfirmation = typeof localConfirmations.$inferSelect;
+
 // SMS Templates
 export const smsTemplates = pgTable("sms_templates", {
   id: serial("id").primaryKey(),

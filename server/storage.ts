@@ -17,13 +17,16 @@ import {
   type InsertSmsTemplate,
   type SmsMessage,
   type InsertSmsMessage,
+  type LocalConfirmation,
+  type InsertLocalConfirmation,
   bookings,
   goodsTransactions,
   sales,
   companies,
   users,
   smsTemplates,
-  smsMessages 
+  smsMessages,
+  localConfirmations
 } from "@shared/schema";
 
 // Configure WebSocket for Neon
@@ -93,6 +96,13 @@ export interface IStorage {
   createSmsMessage(data: InsertSmsMessage): Promise<SmsMessage>;
   updateSmsMessageStatus(id: number, status: string): Promise<void>;
   getSmsChatsByPhone(): Promise<{ phone: string; clientName: string | null; lastMessage: string; lastMessageAt: Date; unreadCount: number }[]>;
+  
+  // Local Confirmation methods
+  getLocalConfirmations(filters?: { startDate?: Date; endDate?: Date; companyId?: number }): Promise<LocalConfirmation[]>;
+  getLocalConfirmationByBookingId(bookingId: number): Promise<LocalConfirmation | undefined>;
+  createLocalConfirmation(data: InsertLocalConfirmation): Promise<LocalConfirmation>;
+  deleteLocalConfirmation(bookingId: number): Promise<void>;
+  getConfirmedBookingIds(filters?: { startDate?: Date; endDate?: Date; companyId?: number }): Promise<number[]>;
 }
 
 // Helper function to convert datetime to unix timestamp
@@ -692,6 +702,77 @@ export class DbStorage implements IStorage {
       ORDER BY phone, created_at DESC
     `);
     return result.rows as any;
+  }
+
+  // Local Confirmation methods
+  async getLocalConfirmations(filters?: { startDate?: Date; endDate?: Date; companyId?: number }): Promise<LocalConfirmation[]> {
+    const conditions = [];
+    
+    if (filters?.startDate) {
+      conditions.push(gte(localConfirmations.confirmedAt, filters.startDate));
+    }
+    if (filters?.endDate) {
+      conditions.push(lte(localConfirmations.confirmedAt, filters.endDate));
+    }
+    if (filters?.companyId) {
+      conditions.push(eq(localConfirmations.companyId, filters.companyId));
+    }
+    
+    if (conditions.length > 0) {
+      return db.select().from(localConfirmations)
+        .where(and(...conditions))
+        .orderBy(localConfirmations.confirmedAt);
+    }
+    
+    return db.select().from(localConfirmations).orderBy(localConfirmations.confirmedAt);
+  }
+
+  async getLocalConfirmationByBookingId(bookingId: number): Promise<LocalConfirmation | undefined> {
+    const result = await db.select().from(localConfirmations)
+      .where(eq(localConfirmations.bookingId, bookingId))
+      .limit(1);
+    return result[0];
+  }
+
+  async createLocalConfirmation(data: InsertLocalConfirmation): Promise<LocalConfirmation> {
+    const result = await db.insert(localConfirmations)
+      .values(data)
+      .onConflictDoUpdate({
+        target: localConfirmations.bookingId,
+        set: { confirmedAt: new Date() },
+      })
+      .returning();
+    return result[0];
+  }
+
+  async deleteLocalConfirmation(bookingId: number): Promise<void> {
+    await db.delete(localConfirmations).where(eq(localConfirmations.bookingId, bookingId));
+  }
+
+  async getConfirmedBookingIds(filters?: { startDate?: Date; endDate?: Date; companyId?: number }): Promise<number[]> {
+    const conditions = [];
+    
+    if (filters?.startDate) {
+      conditions.push(gte(localConfirmations.confirmedAt, filters.startDate));
+    }
+    if (filters?.endDate) {
+      conditions.push(lte(localConfirmations.confirmedAt, filters.endDate));
+    }
+    if (filters?.companyId) {
+      conditions.push(eq(localConfirmations.companyId, filters.companyId));
+    }
+    
+    let result;
+    if (conditions.length > 0) {
+      result = await db.select({ bookingId: localConfirmations.bookingId })
+        .from(localConfirmations)
+        .where(and(...conditions));
+    } else {
+      result = await db.select({ bookingId: localConfirmations.bookingId })
+        .from(localConfirmations);
+    }
+    
+    return result.map(r => r.bookingId);
   }
 }
 

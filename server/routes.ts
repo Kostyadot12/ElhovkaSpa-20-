@@ -1258,6 +1258,83 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  // Local Confirmation API routes
+  app.get("/api/confirmations", async (req, res) => {
+    try {
+      const { start_date, end_date, company_id } = req.query;
+      
+      const filters: { startDate?: Date; endDate?: Date; companyId?: number } = {};
+      
+      if (start_date) {
+        filters.startDate = new Date(start_date as string);
+      }
+      if (end_date) {
+        filters.endDate = new Date(end_date as string);
+      }
+      if (company_id && company_id !== "all") {
+        filters.companyId = Number(company_id);
+      }
+      
+      const confirmations = await storage.getLocalConfirmations(filters);
+      res.json({ success: true, data: confirmations });
+    } catch (error: any) {
+      res.status(500).json({ success: false, message: error.message });
+    }
+  });
+
+  app.get("/api/confirmations/booking-ids", async (req, res) => {
+    try {
+      const { start_date, end_date, company_id } = req.query;
+      
+      const filters: { startDate?: Date; endDate?: Date; companyId?: number } = {};
+      
+      if (start_date) {
+        filters.startDate = new Date(start_date as string);
+      }
+      if (end_date) {
+        filters.endDate = new Date(end_date as string);
+      }
+      if (company_id && company_id !== "all") {
+        filters.companyId = Number(company_id);
+      }
+      
+      const bookingIds = await storage.getConfirmedBookingIds(filters);
+      res.json({ success: true, data: bookingIds });
+    } catch (error: any) {
+      res.status(500).json({ success: false, message: error.message });
+    }
+  });
+
+  app.post("/api/confirmations", async (req, res) => {
+    try {
+      const { bookingId, companyId, confirmedBy } = req.body;
+      
+      if (!bookingId || !companyId) {
+        return res.status(400).json({ success: false, message: "bookingId and companyId are required" });
+      }
+      
+      const confirmation = await storage.createLocalConfirmation({
+        bookingId,
+        companyId,
+        confirmedBy: confirmedBy || null,
+      });
+      
+      res.json({ success: true, data: confirmation });
+    } catch (error: any) {
+      res.status(500).json({ success: false, message: error.message });
+    }
+  });
+
+  app.delete("/api/confirmations/:bookingId", async (req, res) => {
+    try {
+      const bookingId = Number(req.params.bookingId);
+      await storage.deleteLocalConfirmation(bookingId);
+      res.json({ success: true });
+    } catch (error: any) {
+      res.status(500).json({ success: false, message: error.message });
+    }
+  });
+
   const httpServer = createServer(app);
   return httpServer;
 }
