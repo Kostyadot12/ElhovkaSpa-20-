@@ -1,4 +1,4 @@
-import { Calendar, LayoutDashboard, Users, Settings, BarChart3, UserCog, ShoppingCart, ShoppingBag, CheckCircle2 } from "lucide-react";
+import { Calendar, LayoutDashboard, Users, Settings, BarChart3, UserCog, ShoppingCart, ShoppingBag, CheckCircle2, MessageSquare } from "lucide-react";
 import {
   Sidebar,
   SidebarContent,
@@ -43,6 +43,11 @@ const menuItems = [
     title: "Администраторы",
     url: "/admin-analytics",
     icon: UserCog,
+  },
+  {
+    title: "Мониторинг SMS",
+    url: "/sms-monitoring",
+    icon: MessageSquare,
   },
 ];
 

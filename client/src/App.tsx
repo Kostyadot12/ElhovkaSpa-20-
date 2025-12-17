@@ -13,6 +13,7 @@ import Confirmations from "@/pages/confirmations";
 import AdminAnalytics from "@/pages/admin-analytics";
 import Sales from "@/pages/sales";
 import ProductsSales from "@/pages/products-sales";
+import SmsMonitoring from "@/pages/sms-monitoring";
 import NotFound from "@/pages/not-found";
 
 function Router() {
@@ -24,6 +25,7 @@ function Router() {
       <Route path="/admin-analytics" component={AdminAnalytics} />
       <Route path="/sales" component={Sales} />
       <Route path="/products-sales" component={ProductsSales} />
+      <Route path="/sms-monitoring" component={SmsMonitoring} />
       <Route component={NotFound} />
     </Switch>
   );
