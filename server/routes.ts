@@ -1503,21 +1503,21 @@ export async function registerRoutes(app: Express): Promise<Server> {
               let actionSuccess = false;
               
               try {
-                // Execute action based on mapping
+                // Execute action based on mapping using yclientsService
                 if (action === 'confirm') {
                   // Confirm booking via YClients API
-                  await updateBookingStatusInYClients(
-                    pendingAction.companyId,
+                  await yclientsService.updateRecordAttendance(
                     pendingAction.bookingId,
+                    pendingAction.companyId,
                     2 // attendance: 2 = confirmed
                   );
                   console.log(`[Auto-Action] Booking ${pendingAction.bookingId} confirmed via SMS`);
                   actionSuccess = true;
                 } else if (action === 'cancel') {
                   // Cancel booking via YClients API (set to no-show)
-                  await updateBookingStatusInYClients(
-                    pendingAction.companyId,
+                  await yclientsService.updateRecordAttendance(
                     pendingAction.bookingId,
+                    pendingAction.companyId,
                     -1 // attendance: -1 = no-show/cancelled
                   );
                   console.log(`[Auto-Action] Booking ${pendingAction.bookingId} cancelled via SMS`);
@@ -1554,35 +1554,6 @@ export async function registerRoutes(app: Express): Promise<Server> {
       res.status(500).json({ success: false, message: error.message });
     }
   });
-  
-  // Helper function to update booking status in YClients
-  async function updateBookingStatusInYClients(companyId: number, recordId: number, attendance: number) {
-    const partnerToken = process.env.YCLIENTS_PARTNER_TOKEN;
-    const userToken = process.env.YCLIENTS_USER_TOKEN;
-    
-    if (!partnerToken || !userToken) {
-      throw new Error("YClients API credentials not configured");
-    }
-    
-    const url = `https://api.yclients.com/api/v1/record/${companyId}/${recordId}`;
-    
-    const response = await fetch(url, {
-      method: 'PUT',
-      headers: {
-        'Authorization': `Bearer ${partnerToken}, User ${userToken}`,
-        'Content-Type': 'application/json',
-        'Accept': 'application/vnd.yclients.v2+json',
-      },
-      body: JSON.stringify({ attendance }),
-    });
-    
-    if (!response.ok) {
-      const errorText = await response.text();
-      throw new Error(`YClients API error: ${response.status} - ${errorText}`);
-    }
-    
-    return await response.json();
-  }
 
   // Local Confirmation API routes
   app.get("/api/confirmations", async (req, res) => {
