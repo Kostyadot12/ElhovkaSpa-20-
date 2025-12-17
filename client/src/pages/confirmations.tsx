@@ -653,32 +653,17 @@ export default function Confirmations() {
                       {serviceName}
                     </p>
 
-                    {status === 'waiting' && (
-                      <div className="flex gap-2 mt-2">
-                        {clientPhone && (
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            className="flex-1"
-                            onClick={(e) => handleOpenSmsDialog(booking, e)}
-                            data-testid={`button-send-sms-${booking.id}`}
-                          >
-                            <MessageSquare className="h-4 w-4 mr-1" />
-                            SMS
-                          </Button>
-                        )}
-                        <Button
-                          size="sm"
-                          variant="default"
-                          className="flex-1 bg-green-600 hover:bg-green-700"
-                          onClick={(e) => handleConfirmBooking(booking, e)}
-                          disabled={confirmBookingMutation.isPending}
-                          data-testid={`button-confirm-${booking.id}`}
-                        >
-                          <ThumbsUp className="h-4 w-4 mr-1" />
-                          Подтверждено
-                        </Button>
-                      </div>
+                    {status === 'waiting' && clientPhone && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="w-full mt-2"
+                        onClick={(e) => handleOpenSmsDialog(booking, e)}
+                        data-testid={`button-send-sms-${booking.id}`}
+                      >
+                        <MessageSquare className="h-4 w-4 mr-2" />
+                        Отправить SMS
+                      </Button>
                     )}
                   </div>
                 </CardContent>

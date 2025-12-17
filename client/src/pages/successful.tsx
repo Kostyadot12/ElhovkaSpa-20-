@@ -1,5 +1,5 @@
 import { useState, useMemo } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useMutation } from "@tanstack/react-query";
 import { format } from "date-fns";
 import { ru } from "date-fns/locale";
 import { Phone, User, MapPin, Clock, Calendar, CheckCircle2, Download, RefreshCw } from "lucide-react";
@@ -10,9 +10,12 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Separator } from "@/components/ui/separator";
+import { Progress } from "@/components/ui/progress";
 import { DateRangeSelector } from "@/components/date-range-selector";
 import { DateRange, DatePreset, DATE_PRESETS } from "@/lib/date-utils";
-import { BookingRecord, YClientsApiResponse, Company } from "@shared/schema";
+import { BookingRecord, YClientsApiResponse, Company, getBookingStatus } from "@shared/schema";
+import { useToast } from "@/hooks/use-toast";
+import { queryClient } from "@/lib/queryClient";
 
 function formatBookingTime(timestamp: number): string {
   const date = new Date(timestamp * 1000);
@@ -54,6 +57,16 @@ export default function Successful() {
   const [selectedPreset, setSelectedPreset] = useState<DatePreset>("today");
   const [selectedBooking, setSelectedBooking] = useState<BookingRecord | null>(null);
   const [selectedCompanyId, setSelectedCompanyId] = useState<string>("all");
+  const [loadProgress, setLoadProgress] = useState<{
+    loaded: number;
+    total: number;
+    percentage: number;
+    currentBranch?: string;
+    branchIndex?: number;
+    totalBranches?: number;
+    overallLoaded?: number;
+  } | null>(null);
+  const { toast } = useToast();
 
   const { startDate, endDate } = getDateRangeTimestamps(dateRange);
 
@@ -94,20 +107,114 @@ export default function Successful() {
 
   const bookings = bookingsResponse?.data || [];
 
-  // Fetch confirmed booking IDs
-  const { data: confirmedIdsResponse } = useQuery<{
-    success: boolean;
-    data: number[];
-  }>({
-    queryKey: ["/api/confirmations/booking-ids"],
-  });
-
-  const confirmedBookingIds = new Set(confirmedIdsResponse?.data || []);
-
-  // Filter only confirmed bookings
+  // Filter only confirmed/attended bookings from API
   const confirmedBookings = useMemo(() => {
-    return bookings.filter((b) => confirmedBookingIds.has(b.id));
-  }, [bookings, confirmedBookingIds]);
+    return bookings.filter((b) => {
+      const status = getBookingStatus(b);
+      return status === 'confirmed' || status === 'attended';
+    });
+  }, [bookings]);
+
+  // Load from API mutation
+  const loadFromApiMutation = useMutation({
+    mutationFn: async () => {
+      const startDateFormatted = formatDateForAPI(dateRange.from);
+      const endDateFormatted = formatDateForAPI(dateRange.to);
+      
+      return new Promise((resolve, reject) => {
+        const isAllBranches = selectedCompanyId === "all";
+        const endpoint = isAllBranches 
+          ? '/api/bookings/load-range-all-branches' 
+          : '/api/bookings/load-range';
+        
+        const requestBody: { start_date: string; end_date: string; company_id?: string } = {
+          start_date: startDateFormatted,
+          end_date: endDateFormatted,
+        };
+        
+        if (!isAllBranches) {
+          requestBody.company_id = selectedCompanyId;
+        }
+        
+        fetch(endpoint, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(requestBody),
+        })
+          .then(response => {
+            const reader = response.body?.getReader();
+            const decoder = new TextDecoder();
+            
+            const processStream = async () => {
+              if (!reader) {
+                reject(new Error('No response body'));
+                return;
+              }
+              
+              let buffer = '';
+              
+              while (true) {
+                const { done, value } = await reader.read();
+                
+                if (done) break;
+                
+                buffer += decoder.decode(value, { stream: true });
+                const lines = buffer.split('\n');
+                buffer = lines.pop() || '';
+                
+                for (const line of lines) {
+                  if (line.startsWith('data: ')) {
+                    try {
+                      const data = JSON.parse(line.slice(6));
+                      
+                      if (data.type === 'progress') {
+                        setLoadProgress({
+                          loaded: data.loaded,
+                          total: data.total,
+                          percentage: data.percentage,
+                          currentBranch: data.currentBranch,
+                          branchIndex: data.branchIndex,
+                          totalBranches: data.totalBranches,
+                          overallLoaded: data.overallLoaded,
+                        });
+                      } else if (data.type === 'complete') {
+                        resolve(data);
+                      } else if (data.type === 'error') {
+                        reject(new Error(data.message));
+                      }
+                    } catch (e) {
+                      // Skip invalid JSON
+                    }
+                  }
+                }
+              }
+            };
+            
+            processStream().catch(reject);
+          })
+          .catch(reject);
+      });
+    },
+    onSuccess: (data: any) => {
+      queryClient.invalidateQueries({ queryKey: ['/api/bookings'] });
+      
+      const totalLoaded = data.totalLoaded || data.total || 0;
+      toast({
+        title: "Загрузка завершена",
+        description: `Загружено ${totalLoaded} записей`,
+      });
+    },
+    onError: (error: Error) => {
+      toast({
+        title: "Ошибка загрузки",
+        description: error.message,
+        variant: "destructive",
+      });
+    },
+    onSettled: () => {
+      setLoadProgress(null);
+    },
+  });
 
   const handleDateRangeChange = (range: DateRange, preset?: DatePreset) => {
     setDateRange(range);
@@ -119,7 +226,7 @@ export default function Successful() {
       <div>
         <h1 className="text-3xl font-semibold mb-2">Успешно</h1>
         <p className="text-muted-foreground">
-          Записи, подтвержденные администратором
+          Записи с подтвержденным статусом из YClients
         </p>
       </div>
 
@@ -144,6 +251,24 @@ export default function Successful() {
           </SelectContent>
         </Select>
 
+        <Button
+          onClick={() => loadFromApiMutation.mutate()}
+          disabled={loadFromApiMutation.isPending}
+          data-testid="button-load-from-api"
+        >
+          {loadFromApiMutation.isPending ? (
+            <>
+              <RefreshCw className="mr-2 h-4 w-4 animate-spin" />
+              Загрузка...
+            </>
+          ) : (
+            <>
+              <Download className="mr-2 h-4 w-4" />
+              Загрузить с API
+            </>
+          )}
+        </Button>
+
         <Badge
           variant="secondary"
           className="text-sm"
@@ -153,11 +278,37 @@ export default function Successful() {
         </Badge>
       </div>
 
+      {loadProgress && (
+        <Card className="border-primary/20 bg-primary/5" data-testid="card-load-progress">
+          <CardContent className="p-4">
+            <div className="flex items-center justify-between mb-2">
+              <div className="flex items-center gap-2">
+                <RefreshCw className="h-4 w-4 animate-spin text-primary" />
+                <span className="font-medium" data-testid="text-load-status">
+                  {loadProgress.currentBranch 
+                    ? `${loadProgress.currentBranch} (${(loadProgress.branchIndex || 0) + 1}/${loadProgress.totalBranches})`
+                    : 'Загрузка данных...'}
+                </span>
+              </div>
+              <span className="text-sm text-muted-foreground">
+                {loadProgress.overallLoaded !== undefined 
+                  ? `Всего: ${loadProgress.overallLoaded}`
+                  : `${loadProgress.loaded} / ${loadProgress.total}`}
+              </span>
+            </div>
+            <Progress value={loadProgress.percentage} className="h-2" />
+            <p className="text-xs text-muted-foreground mt-2">
+              {loadProgress.percentage}% завершено
+            </p>
+          </CardContent>
+        </Card>
+      )}
+
       <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
         <Card className="border-green-300 dark:border-green-700" data-testid="card-stat-confirmed">
           <CardHeader className="flex flex-row items-center justify-between gap-2 space-y-0 pb-2">
             <CardTitle className="text-sm font-medium text-green-700 dark:text-green-400">
-              Подтверждено сегодня
+              Подтверждено
             </CardTitle>
             <CheckCircle2 className="h-4 w-4 text-green-500" />
           </CardHeader>
@@ -179,8 +330,9 @@ export default function Successful() {
             <CheckCircle2 className="h-12 w-12 mx-auto text-muted-foreground mb-4" />
             <h3 className="text-lg font-medium mb-2">Нет подтвержденных записей</h3>
             <p className="text-muted-foreground">
-              Подтвержденные записи появятся здесь после того, как вы нажмете
-              кнопку "Подтверждено" в разделе подтверждения
+              Подтвержденные записи появятся здесь после загрузки данных с API.
+              <br />
+              Нажмите "Загрузить с API" чтобы получить актуальные данные.
             </p>
           </CardContent>
         </Card>
@@ -199,6 +351,8 @@ export default function Successful() {
             );
             const companyName =
               companyMap.get(booking.company_id) || "Филиал не указан";
+            const status = getBookingStatus(booking);
+            const statusLabel = status === 'attended' ? 'Пришел' : 'Подтвердил';
 
             return (
               <Card
@@ -213,7 +367,7 @@ export default function Successful() {
                       variant="outline"
                       className="bg-green-50 text-green-700 border-green-300 dark:bg-green-900/20 dark:text-green-400 dark:border-green-700"
                     >
-                      Подтверждено
+                      {statusLabel}
                     </Badge>
                     <span className="text-xs text-muted-foreground">
                       #{booking.id}
@@ -338,7 +492,7 @@ export default function Successful() {
 
                 <Badge className="bg-green-100 text-green-700 border-green-300 dark:bg-green-900/20 dark:text-green-400">
                   <CheckCircle2 className="h-3 w-3 mr-1" />
-                  Подтверждено
+                  {getBookingStatus(selectedBooking) === 'attended' ? 'Пришел' : 'Подтвердил'}
                 </Badge>
               </div>
             </ScrollArea>
