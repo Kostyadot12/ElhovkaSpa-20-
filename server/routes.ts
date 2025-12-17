@@ -1186,10 +1186,25 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // Send SMS via TextBee API
   app.post("/api/sms/send", async (req, res) => {
     try {
-      const { phone, message, bookingId, clientId, clientName } = req.body;
+      const { phone, message, bookingId, clientId, clientName, companyId, actionMappings } = req.body;
       
       if (!phone || !message) {
         return res.status(400).json({ success: false, message: "Phone and message are required" });
+      }
+      
+      // Validate companyId is present if actionMappings are provided
+      const hasActions = actionMappings && Object.keys(actionMappings).length > 0;
+      if (hasActions && !companyId) {
+        return res.status(400).json({ 
+          success: false, 
+          message: "companyId is required when actionMappings are provided" 
+        });
+      }
+      if (hasActions && !bookingId) {
+        return res.status(400).json({ 
+          success: false, 
+          message: "bookingId is required when actionMappings are provided" 
+        });
       }
 
       // Normalize phone number - ensure it starts with +7
@@ -1218,13 +1233,17 @@ export async function registerRoutes(app: Express): Promise<Server> {
           direction: 'outgoing',
           status: 'sent',
           bookingId: bookingId || null,
+          companyId: companyId || null,
           clientId: clientId || null,
           clientName: clientName || null,
           textbeeMessageId: `test_${Date.now()}`,
+          actionMappings: hasActions ? JSON.stringify(actionMappings) : null,
+          isActionPending: hasActions,
         });
 
         console.log(`[TEST MODE] SMS saved (API not configured):`);
         console.log(`  To: ${normalizedPhone}`);
+        if (hasActions) console.log(`  Actions: ${JSON.stringify(actionMappings)}`);
         
         return res.json({ 
           success: true, 
@@ -1259,6 +1278,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }
 
       console.log(`[TextBee] SMS sent successfully:`, textbeeResult);
+      if (hasActions) console.log(`[TextBee] Waiting for action response, mappings: ${JSON.stringify(actionMappings)}`);
 
       // Save message to database with success status
       const smsMessage = await storage.createSmsMessage({
@@ -1267,9 +1287,12 @@ export async function registerRoutes(app: Express): Promise<Server> {
         direction: 'outgoing',
         status: 'sent',
         bookingId: bookingId || null,
+        companyId: companyId || null,
         clientId: clientId || null,
         clientName: clientName || null,
         textbeeMessageId: textbeeResult.data?.messageId || textbeeResult.messageId || null,
+        actionMappings: hasActions ? JSON.stringify(actionMappings) : null,
+        isActionPending: hasActions,
       });
 
       res.json({ 
@@ -1461,12 +1484,105 @@ export async function registerRoutes(app: Express): Promise<Server> {
         textbeeMessageId: messageId || smsId || null,
       });
 
+      // Check for automated action - look for digit responses (1, 2, 3)
+      const trimmedMessage = smsMessage.trim();
+      if (['1', '2', '3'].includes(trimmedMessage)) {
+        console.log(`[Auto-Action] Received digit response "${trimmedMessage}" from ${normalizedPhone}`);
+        
+        // Find pending action for this phone
+        const pendingAction = await storage.findPendingActionByPhone(normalizedPhone);
+        
+        if (pendingAction && pendingAction.actionMappings) {
+          try {
+            const mappings = JSON.parse(pendingAction.actionMappings);
+            const action = mappings[trimmedMessage];
+            
+            if (action && pendingAction.bookingId && pendingAction.companyId) {
+              console.log(`[Auto-Action] Executing action "${action}" for booking ${pendingAction.bookingId}`);
+              
+              let actionSuccess = false;
+              
+              try {
+                // Execute action based on mapping
+                if (action === 'confirm') {
+                  // Confirm booking via YClients API
+                  await updateBookingStatusInYClients(
+                    pendingAction.companyId,
+                    pendingAction.bookingId,
+                    2 // attendance: 2 = confirmed
+                  );
+                  console.log(`[Auto-Action] Booking ${pendingAction.bookingId} confirmed via SMS`);
+                  actionSuccess = true;
+                } else if (action === 'cancel') {
+                  // Cancel booking via YClients API (set to no-show)
+                  await updateBookingStatusInYClients(
+                    pendingAction.companyId,
+                    pendingAction.bookingId,
+                    -1 // attendance: -1 = no-show/cancelled
+                  );
+                  console.log(`[Auto-Action] Booking ${pendingAction.bookingId} cancelled via SMS`);
+                  actionSuccess = true;
+                } else if (action === 'callback') {
+                  // Just mark as callback requested - no API call needed
+                  console.log(`[Auto-Action] Callback requested for booking ${pendingAction.bookingId}`);
+                  actionSuccess = true;
+                }
+                
+                // Only mark action as handled if it succeeded
+                if (actionSuccess) {
+                  await storage.markActionHandled(pendingAction.id, action);
+                  console.log(`[Auto-Action] Action "${action}" completed for SMS ${pendingAction.id}`);
+                }
+              } catch (actionError: any) {
+                console.error(`[Auto-Action] Failed to execute action "${action}":`, actionError.message);
+                // Do NOT mark as handled so it can be retried
+              }
+            } else if (action && pendingAction.bookingId && !pendingAction.companyId) {
+              console.log(`[Auto-Action] Missing companyId for booking ${pendingAction.bookingId}, cannot execute action`);
+            }
+          } catch (parseError) {
+            console.error(`[Auto-Action] Error parsing action mappings:`, parseError);
+          }
+        } else {
+          console.log(`[Auto-Action] No pending action found for phone ${normalizedPhone}`);
+        }
+      }
+
       res.json({ success: true, data: savedMessage });
     } catch (error: any) {
       console.error("Error processing SMS webhook:", error);
       res.status(500).json({ success: false, message: error.message });
     }
   });
+  
+  // Helper function to update booking status in YClients
+  async function updateBookingStatusInYClients(companyId: number, recordId: number, attendance: number) {
+    const partnerToken = process.env.YCLIENTS_PARTNER_TOKEN;
+    const userToken = process.env.YCLIENTS_USER_TOKEN;
+    
+    if (!partnerToken || !userToken) {
+      throw new Error("YClients API credentials not configured");
+    }
+    
+    const url = `https://api.yclients.com/api/v1/record/${companyId}/${recordId}`;
+    
+    const response = await fetch(url, {
+      method: 'PUT',
+      headers: {
+        'Authorization': `Bearer ${partnerToken}, User ${userToken}`,
+        'Content-Type': 'application/json',
+        'Accept': 'application/vnd.yclients.v2+json',
+      },
+      body: JSON.stringify({ attendance }),
+    });
+    
+    if (!response.ok) {
+      const errorText = await response.text();
+      throw new Error(`YClients API error: ${response.status} - ${errorText}`);
+    }
+    
+    return await response.json();
+  }
 
   // Local Confirmation API routes
   app.get("/api/confirmations", async (req, res) => {

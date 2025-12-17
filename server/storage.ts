@@ -1,6 +1,6 @@
 import { drizzle } from "drizzle-orm/neon-serverless";
 import { Pool, neonConfig } from "@neondatabase/serverless";
-import { eq, and, gte, lte, sql } from "drizzle-orm";
+import { eq, and, gte, lte, sql, desc } from "drizzle-orm";
 import ws from "ws";
 import { 
   type User, 
@@ -96,6 +96,8 @@ export interface IStorage {
   createSmsMessage(data: InsertSmsMessage): Promise<SmsMessage>;
   updateSmsMessageStatus(id: number, status: string): Promise<void>;
   getSmsChatsByPhone(): Promise<{ phone: string; clientName: string | null; lastMessage: string; lastMessageAt: Date; unreadCount: number }[]>;
+  findPendingActionByPhone(phone: string): Promise<SmsMessage | null>;
+  markActionHandled(id: number, action: string): Promise<void>;
   
   // Local Confirmation methods
   getLocalConfirmations(filters?: { startDate?: Date; endDate?: Date; companyId?: number }): Promise<LocalConfirmation[]>;
@@ -702,6 +704,30 @@ export class DbStorage implements IStorage {
       ORDER BY phone, created_at DESC
     `);
     return result.rows as any;
+  }
+
+  async findPendingActionByPhone(phone: string): Promise<SmsMessage | null> {
+    // Find the most recent outgoing SMS with pending actions for this phone
+    // Order by createdAt DESC, then by id DESC as tie-breaker
+    const result = await db.select().from(smsMessages)
+      .where(and(
+        eq(smsMessages.phone, phone),
+        eq(smsMessages.direction, 'outgoing'),
+        eq(smsMessages.isActionPending, true)
+      ))
+      .orderBy(desc(smsMessages.createdAt), desc(smsMessages.id))
+      .limit(1);
+    return result[0] || null;
+  }
+
+  async markActionHandled(id: number, action: string): Promise<void> {
+    await db.update(smsMessages)
+      .set({ 
+        handledAction: action, 
+        handledAt: new Date(),
+        isActionPending: false 
+      })
+      .where(eq(smsMessages.id, id));
   }
 
   // Local Confirmation methods

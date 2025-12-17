@@ -12,6 +12,7 @@ import { DateRangeSelector } from "@/components/date-range-selector";
 import { BookingDetailDialog } from "@/components/booking-detail-dialog";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
+import { Switch } from "@/components/ui/switch";
 import { DateRange, DatePreset, DATE_PRESETS, formatDateForAPI, getDateRangeTimestamps } from "@/lib/date-utils";
 import { BookingRecord, getBookingStatus, SmsTemplate } from "@shared/schema";
 import { cn, maskPhone } from "@/lib/utils";
@@ -84,6 +85,7 @@ export default function Confirmations() {
   const [smsDialogOpen, setSmsDialogOpen] = useState(false);
   const [smsBooking, setSmsBooking] = useState<BookingRecord | null>(null);
   const [smsMessage, setSmsMessage] = useState("");
+  const [enableAutoActions, setEnableAutoActions] = useState(true);
   const [showNewTemplate, setShowNewTemplate] = useState(false);
   const [newTemplateName, setNewTemplateName] = useState("");
   const [newTemplateContent, setNewTemplateContent] = useState("");
@@ -139,14 +141,24 @@ export default function Confirmations() {
 
   // Send SMS mutation
   const sendSmsMutation = useMutation({
-    mutationFn: async (data: { phone: string; message: string; bookingId: number; clientId?: number; clientName?: string }) => {
+    mutationFn: async (data: { 
+      phone: string; 
+      message: string; 
+      bookingId: number; 
+      companyId: number;
+      clientId?: number; 
+      clientName?: string;
+      actionMappings?: Record<string, string>;
+    }) => {
       const response = await apiRequest('POST', '/api/sms/send', data);
       return response.json();
     },
     onSuccess: () => {
       toast({
         title: "SMS отправлена",
-        description: "Сообщение успешно отправлено клиенту",
+        description: enableAutoActions 
+          ? "Сообщение отправлено. При ответе 1/2/3 статус обновится автоматически." 
+          : "Сообщение успешно отправлено клиенту",
       });
       setSmsDialogOpen(false);
       setSmsMessage("");
@@ -226,12 +238,21 @@ export default function Confirmations() {
       return;
     }
     
+    // Action mappings for auto-response: 1=confirm, 2=cancel, 3=callback
+    const actionMappings = enableAutoActions ? {
+      "1": "confirm",
+      "2": "cancel", 
+      "3": "callback"
+    } : undefined;
+    
     sendSmsMutation.mutate({
       phone: clientPhone,
       message: smsMessage.trim(),
       bookingId: smsBooking.id,
+      companyId: smsBooking.company_id,
       clientId,
       clientName,
+      actionMappings,
     });
   };
 
@@ -782,6 +803,23 @@ export default function Confirmations() {
                 <p className="text-xs text-muted-foreground">
                   {smsMessage.length} символов
                 </p>
+              </div>
+
+              <div className="flex items-center justify-between p-3 bg-muted/50 rounded-lg border">
+                <div className="space-y-0.5">
+                  <label htmlFor="auto-actions" className="text-sm font-medium cursor-pointer">
+                    Автоматические ответы
+                  </label>
+                  <p className="text-xs text-muted-foreground">
+                    1 — подтвердить, 2 — отменить, 3 — перезвонить
+                  </p>
+                </div>
+                <Switch
+                  id="auto-actions"
+                  checked={enableAutoActions}
+                  onCheckedChange={setEnableAutoActions}
+                  data-testid="switch-auto-actions"
+                />
               </div>
             </div>
           )}

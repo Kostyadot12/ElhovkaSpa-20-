@@ -479,6 +479,7 @@ export type SmsTemplate = typeof smsTemplates.$inferSelect;
 export const smsMessages = pgTable("sms_messages", {
   id: serial("id").primaryKey(),
   bookingId: integer("booking_id"),
+  companyId: integer("company_id"),
   clientId: integer("client_id"),
   clientName: text("client_name"),
   phone: text("phone").notNull(),
@@ -486,13 +487,25 @@ export const smsMessages = pgTable("sms_messages", {
   direction: text("direction").notNull(), // 'outgoing' | 'incoming'
   status: text("status").default("pending"), // 'pending' | 'sent' | 'delivered' | 'failed'
   textbeeMessageId: text("textbee_message_id"), // ID from TextBee API
+  actionMappings: text("action_mappings"), // JSON: {"1": "confirm", "2": "cancel", "3": "callback"}
+  isActionPending: boolean("is_action_pending").default(false), // Waiting for client response
+  handledAction: text("handled_action"), // Action that was executed
+  handledAt: timestamp("handled_at"), // When action was executed
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 
 export const insertSmsMessageSchema = createInsertSchema(smsMessages).omit({
   id: true,
   createdAt: true,
+  handledAt: true,
 });
 
 export type InsertSmsMessage = z.infer<typeof insertSmsMessageSchema>;
 export type SmsMessage = typeof smsMessages.$inferSelect;
+
+// Action types for SMS responses
+export type SmsActionType = 'confirm' | 'cancel' | 'callback';
+
+export interface SmsActionMapping {
+  [digit: string]: SmsActionType;
+}
