@@ -1419,6 +1419,9 @@ export class YClientsService {
       // Update attendance
       updatePayload.attendance = attendance;
       
+      // save_if_busy bypasses time conflict validation (needed when updating existing records)
+      updatePayload.save_if_busy = true;
+      
       // Convert datetime from Unix timestamp to string format if needed
       if (typeof updatePayload.datetime === 'number') {
         const date = new Date(updatePayload.datetime * 1000);
