@@ -559,41 +559,49 @@ export class DbStorage implements IStorage {
 
   // Search client by phone number in bookings
   async searchClientByPhone(phone: string): Promise<{ id: number; name: string; phone: string } | null> {
-    // Normalize phone - remove all non-digits
-    const normalizedPhone = phone.replace(/\D/g, '');
-    const phoneVariants = [
-      normalizedPhone,
-      normalizedPhone.slice(-10), // Last 10 digits
-      '7' + normalizedPhone.slice(-10), // With 7 prefix
-      '8' + normalizedPhone.slice(-10), // With 8 prefix
-      '+7' + normalizedPhone.slice(-10), // With +7 prefix
-    ];
+    // Normalize phone - extract last 10 digits
+    const digitsOnly = phone.replace(/\D/g, '');
+    const last10 = digitsOnly.slice(-10);
     
-    // Search in bookings fullData for client with matching phone
+    if (last10.length < 10) {
+      return null;
+    }
+    
+    // Use SQL LIKE to search in JSONB field
     const result = await db.select({ fullData: bookings.fullData })
       .from(bookings)
-      .limit(500)
-      .orderBy(sql`${bookings.datetime} DESC`);
+      .where(sql`full_data->'client'->>'phone' LIKE ${'%' + last10}`)
+      .limit(1);
     
-    for (const row of result) {
-      const data = row.fullData as any;
-      const client = data?.client || data?.clients?.[0];
+    if (result.length > 0) {
+      const data = result[0].fullData as any;
+      const client = data?.client;
       
-      if (client?.phone) {
-        const clientPhoneNormalized = client.phone.replace(/\D/g, '');
-        
-        // Check if any variant matches
-        for (const variant of phoneVariants) {
-          if (clientPhoneNormalized === variant || 
-              clientPhoneNormalized.endsWith(variant.slice(-10)) ||
-              variant.endsWith(clientPhoneNormalized.slice(-10))) {
-            return {
-              id: client.id,
-              name: client.name || 'Без имени',
-              phone: client.phone,
-            };
-          }
-        }
+      if (client) {
+        return {
+          id: client.id,
+          name: client.name || 'Без имени',
+          phone: client.phone,
+        };
+      }
+    }
+    
+    // Try clients array as fallback
+    const result2 = await db.select({ fullData: bookings.fullData })
+      .from(bookings)
+      .where(sql`full_data->'clients'->0->>'phone' LIKE ${'%' + last10}`)
+      .limit(1);
+    
+    if (result2.length > 0) {
+      const data = result2[0].fullData as any;
+      const client = data?.clients?.[0];
+      
+      if (client) {
+        return {
+          id: client.id,
+          name: client.name || 'Без имени',
+          phone: client.phone,
+        };
       }
     }
     
