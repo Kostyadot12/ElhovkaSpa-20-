@@ -7,24 +7,14 @@ import { SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
 import { ThemeProvider } from "@/components/theme-provider";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { AppSidebar } from "@/components/app-sidebar";
-import Dashboard from "@/pages/dashboard";
-import Bookings from "@/pages/bookings";
 import Confirmations from "@/pages/confirmations";
-import AdminAnalytics from "@/pages/admin-analytics";
-import Sales from "@/pages/sales";
-import ProductsSales from "@/pages/products-sales";
 import SmsMonitoring from "@/pages/sms-monitoring";
 import NotFound from "@/pages/not-found";
 
 function Router() {
   return (
     <Switch>
-      <Route path="/" component={Dashboard} />
-      <Route path="/bookings" component={Bookings} />
-      <Route path="/confirmations" component={Confirmations} />
-      <Route path="/admin-analytics" component={AdminAnalytics} />
-      <Route path="/sales" component={Sales} />
-      <Route path="/products-sales" component={ProductsSales} />
+      <Route path="/" component={Confirmations} />
       <Route path="/sms-monitoring" component={SmsMonitoring} />
       <Route component={NotFound} />
     </Switch>

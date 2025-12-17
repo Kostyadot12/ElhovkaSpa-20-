@@ -1,4 +1,4 @@
-import { Calendar, LayoutDashboard, Users, Settings, BarChart3, UserCog, ShoppingCart, ShoppingBag, CheckCircle2, MessageSquare } from "lucide-react";
+import { Calendar, Settings, CheckCircle2, MessageSquare } from "lucide-react";
 import {
   Sidebar,
   SidebarContent,
@@ -15,34 +15,9 @@ import { Link, useLocation } from "wouter";
 
 const menuItems = [
   {
-    title: "Панель управления",
-    url: "/",
-    icon: LayoutDashboard,
-  },
-  {
-    title: "Записи",
-    url: "/bookings",
-    icon: Calendar,
-  },
-  {
     title: "Подтверждение",
-    url: "/confirmations",
+    url: "/",
     icon: CheckCircle2,
-  },
-  {
-    title: "Использование",
-    url: "/sales",
-    icon: ShoppingCart,
-  },
-  {
-    title: "Продажи",
-    url: "/products-sales",
-    icon: ShoppingBag,
-  },
-  {
-    title: "Администраторы",
-    url: "/admin-analytics",
-    icon: UserCog,
   },
   {
     title: "Мониторинг SMS",
