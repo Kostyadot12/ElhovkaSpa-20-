@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { format } from "date-fns";
 import { ru } from "date-fns/locale";
-import { Phone, User, MapPin, Clock, Calendar, CheckCircle2, XCircle, AlertCircle, Download, RefreshCw } from "lucide-react";
+import { Phone, User, MapPin, Clock, Calendar, CheckCircle2, XCircle, AlertCircle, Download, RefreshCw, MessageSquare, Send } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -10,10 +10,12 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Progress } from "@/components/ui/progress";
 import { DateRangeSelector } from "@/components/date-range-selector";
 import { BookingDetailDialog } from "@/components/booking-detail-dialog";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
+import { Textarea } from "@/components/ui/textarea";
 import { DateRange, DatePreset, DATE_PRESETS, formatDateForAPI, getDateRangeTimestamps } from "@/lib/date-utils";
-import { BookingRecord, getBookingStatus } from "@shared/schema";
+import { BookingRecord, getBookingStatus, SmsTemplate } from "@shared/schema";
 import { cn, maskPhone } from "@/lib/utils";
-import { queryClient } from "@/lib/queryClient";
+import { queryClient, apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 
 interface YClientsApiResponse<T> {
@@ -79,6 +81,9 @@ export default function Confirmations() {
   const [selectedPreset, setSelectedPreset] = useState<DatePreset>("today");
   const [selectedBooking, setSelectedBooking] = useState<BookingRecord | null>(null);
   const [selectedCompanyId, setSelectedCompanyId] = useState<string>("all");
+  const [smsDialogOpen, setSmsDialogOpen] = useState(false);
+  const [smsBooking, setSmsBooking] = useState<BookingRecord | null>(null);
+  const [smsMessage, setSmsMessage] = useState("");
   const { toast } = useToast();
 
   const { startDate, endDate } = getDateRangeTimestamps(dateRange);
@@ -116,6 +121,73 @@ export default function Confirmations() {
   });
 
   const bookings = bookingsResponse?.data || [];
+
+  // SMS Templates query
+  const { data: templatesResponse } = useQuery<{ success: boolean; data: SmsTemplate[] }>({
+    queryKey: ['/api/sms/templates'],
+  });
+  const templates = templatesResponse?.data || [];
+
+  // Send SMS mutation
+  const sendSmsMutation = useMutation({
+    mutationFn: async (data: { phone: string; message: string; bookingId: number; clientId?: number; clientName?: string }) => {
+      return apiRequest('/api/sms/send', {
+        method: 'POST',
+        body: JSON.stringify(data),
+        headers: { 'Content-Type': 'application/json' },
+      });
+    },
+    onSuccess: () => {
+      toast({
+        title: "SMS отправлена",
+        description: "Сообщение успешно сохранено (тестовый режим)",
+      });
+      setSmsDialogOpen(false);
+      setSmsMessage("");
+      setSmsBooking(null);
+      queryClient.invalidateQueries({ queryKey: ['/api/sms/messages'] });
+      queryClient.invalidateQueries({ queryKey: ['/api/sms/chats'] });
+    },
+    onError: (error: any) => {
+      toast({
+        title: "Ошибка",
+        description: error.message || "Не удалось отправить SMS",
+        variant: "destructive",
+      });
+    },
+  });
+
+  const handleOpenSmsDialog = (booking: BookingRecord, e: React.MouseEvent) => {
+    e.stopPropagation();
+    setSmsBooking(booking);
+    setSmsMessage("");
+    setSmsDialogOpen(true);
+  };
+
+  const handleSendSms = () => {
+    if (!smsBooking || !smsMessage.trim()) return;
+    
+    const clientPhone = smsBooking.client?.phone || smsBooking.clients?.[0]?.phone;
+    const clientName = smsBooking.client?.name || smsBooking.clients?.[0]?.name;
+    const clientId = smsBooking.client?.id || smsBooking.clients?.[0]?.id;
+    
+    if (!clientPhone) {
+      toast({
+        title: "Ошибка",
+        description: "У клиента не указан номер телефона",
+        variant: "destructive",
+      });
+      return;
+    }
+    
+    sendSmsMutation.mutate({
+      phone: clientPhone,
+      message: smsMessage.trim(),
+      bookingId: smsBooking.id,
+      clientId,
+      clientName,
+    });
+  };
 
   const [loadProgress, setLoadProgress] = useState<{
     loaded: number;
@@ -520,6 +592,19 @@ export default function Confirmations() {
                     <p className="text-xs text-muted-foreground truncate pt-1 border-t">
                       {serviceName}
                     </p>
+
+                    {status === 'waiting' && clientPhone && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="w-full mt-2"
+                        onClick={(e) => handleOpenSmsDialog(booking, e)}
+                        data-testid={`button-send-sms-${booking.id}`}
+                      >
+                        <MessageSquare className="h-4 w-4 mr-2" />
+                        Отправить SMS
+                      </Button>
+                    )}
                   </div>
                 </CardContent>
               </Card>
@@ -533,6 +618,93 @@ export default function Confirmations() {
         open={!!selectedBooking}
         onOpenChange={(open) => !open && setSelectedBooking(null)}
       />
+
+      <Dialog open={smsDialogOpen} onOpenChange={setSmsDialogOpen}>
+        <DialogContent className="sm:max-w-[500px]">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <MessageSquare className="h-5 w-5" />
+              Отправить SMS
+            </DialogTitle>
+          </DialogHeader>
+          
+          {smsBooking && (
+            <div className="space-y-4">
+              <div className="flex items-center gap-2 p-3 bg-muted rounded-lg">
+                <User className="h-4 w-4 text-muted-foreground" />
+                <span className="font-medium">
+                  {smsBooking.client?.name || smsBooking.clients?.[0]?.name || "Клиент"}
+                </span>
+                <span className="text-muted-foreground">•</span>
+                <Phone className="h-4 w-4 text-muted-foreground" />
+                <span className="font-mono text-sm">
+                  {smsBooking.client?.phone || smsBooking.clients?.[0]?.phone}
+                </span>
+              </div>
+
+              {templates.length > 0 && (
+                <div className="space-y-2">
+                  <label className="text-sm font-medium">Шаблоны:</label>
+                  <div className="flex flex-wrap gap-2">
+                    {templates.filter(t => t.isActive).map((template) => (
+                      <Button
+                        key={template.id}
+                        size="sm"
+                        variant="outline"
+                        onClick={() => setSmsMessage(template.content)}
+                        data-testid={`button-template-${template.id}`}
+                      >
+                        {template.name}
+                      </Button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              <div className="space-y-2">
+                <label className="text-sm font-medium">Сообщение:</label>
+                <Textarea
+                  value={smsMessage}
+                  onChange={(e) => setSmsMessage(e.target.value)}
+                  placeholder="Введите текст сообщения..."
+                  rows={4}
+                  data-testid="textarea-sms-message"
+                />
+                <p className="text-xs text-muted-foreground">
+                  {smsMessage.length} символов
+                </p>
+              </div>
+            </div>
+          )}
+
+          <DialogFooter>
+            <Button
+              variant="outline"
+              onClick={() => setSmsDialogOpen(false)}
+              data-testid="button-cancel-sms"
+            >
+              Отмена
+            </Button>
+            <Button
+              onClick={handleSendSms}
+              disabled={!smsMessage.trim() || sendSmsMutation.isPending}
+              data-testid="button-confirm-send-sms"
+            >
+              {sendSmsMutation.isPending ? (
+                <>
+                  <RefreshCw className="h-4 w-4 mr-2 animate-spin" />
+                  Отправка...
+                </>
+              ) : (
+                <>
+                  <Send className="h-4 w-4 mr-2" />
+                  Отправить
+                </>
+              )}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
