@@ -1102,6 +1102,162 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  // ============ SMS Templates API ============
+  
+  // Get all SMS templates
+  app.get("/api/sms/templates", async (req, res) => {
+    try {
+      const templates = await storage.getSmsTemplates();
+      res.json({ success: true, data: templates });
+    } catch (error: any) {
+      console.error("Error getting SMS templates:", error);
+      res.status(500).json({ success: false, message: error.message });
+    }
+  });
+
+  // Create SMS template
+  app.post("/api/sms/templates", async (req, res) => {
+    try {
+      const { name, content, isActive } = req.body;
+      if (!name || !content) {
+        return res.status(400).json({ success: false, message: "Name and content are required" });
+      }
+      const template = await storage.createSmsTemplate({ name, content, isActive: isActive ?? true });
+      res.json({ success: true, data: template });
+    } catch (error: any) {
+      console.error("Error creating SMS template:", error);
+      res.status(500).json({ success: false, message: error.message });
+    }
+  });
+
+  // Update SMS template
+  app.put("/api/sms/templates/:id", async (req, res) => {
+    try {
+      const id = parseInt(req.params.id);
+      const { name, content, isActive } = req.body;
+      const template = await storage.updateSmsTemplate(id, { name, content, isActive });
+      res.json({ success: true, data: template });
+    } catch (error: any) {
+      console.error("Error updating SMS template:", error);
+      res.status(500).json({ success: false, message: error.message });
+    }
+  });
+
+  // Delete SMS template
+  app.delete("/api/sms/templates/:id", async (req, res) => {
+    try {
+      const id = parseInt(req.params.id);
+      await storage.deleteSmsTemplate(id);
+      res.json({ success: true });
+    } catch (error: any) {
+      console.error("Error deleting SMS template:", error);
+      res.status(500).json({ success: false, message: error.message });
+    }
+  });
+
+  // ============ SMS Messages API ============
+  
+  // Get SMS messages (optionally filtered by phone)
+  app.get("/api/sms/messages", async (req, res) => {
+    try {
+      const { phone, direction } = req.query;
+      const messages = await storage.getSmsMessages({
+        phone: phone as string | undefined,
+        direction: direction as string | undefined,
+      });
+      res.json({ success: true, data: messages });
+    } catch (error: any) {
+      console.error("Error getting SMS messages:", error);
+      res.status(500).json({ success: false, message: error.message });
+    }
+  });
+
+  // Get SMS chats grouped by phone
+  app.get("/api/sms/chats", async (req, res) => {
+    try {
+      const chats = await storage.getSmsChatsByPhone();
+      res.json({ success: true, data: chats });
+    } catch (error: any) {
+      console.error("Error getting SMS chats:", error);
+      res.status(500).json({ success: false, message: error.message });
+    }
+  });
+
+  // Send SMS (TEST MODE - does not actually send, just saves to database)
+  app.post("/api/sms/send", async (req, res) => {
+    try {
+      const { phone, message, bookingId, clientId, clientName } = req.body;
+      
+      if (!phone || !message) {
+        return res.status(400).json({ success: false, message: "Phone and message are required" });
+      }
+
+      // Normalize phone number
+      const normalizedPhone = phone.replace(/\D/g, '');
+      
+      // Save message to database (TEST MODE - not sending to TextBee)
+      const smsMessage = await storage.createSmsMessage({
+        phone: normalizedPhone,
+        message,
+        direction: 'outgoing',
+        status: 'sent', // In test mode, mark as sent immediately
+        bookingId: bookingId || null,
+        clientId: clientId || null,
+        clientName: clientName || null,
+        textbeeMessageId: `test_${Date.now()}`, // Mock ID for test mode
+      });
+
+      console.log(`[TEST MODE] SMS saved to database (not actually sent):`);
+      console.log(`  To: ${normalizedPhone}`);
+      console.log(`  Message: ${message}`);
+
+      res.json({ 
+        success: true, 
+        data: smsMessage,
+        testMode: true,
+        message: "SMS saved (test mode - not actually sent)"
+      });
+    } catch (error: any) {
+      console.error("Error sending SMS:", error);
+      res.status(500).json({ success: false, message: error.message });
+    }
+  });
+
+  // Webhook for incoming SMS from TextBee
+  app.post("/api/sms/webhook", async (req, res) => {
+    try {
+      const { from, message, messageId } = req.body;
+      
+      console.log("Received SMS webhook:", req.body);
+      
+      if (!from || !message) {
+        return res.status(400).json({ success: false, message: "Invalid webhook data" });
+      }
+
+      // Normalize phone number
+      const normalizedPhone = from.replace(/\D/g, '');
+      
+      // Try to find client name
+      const client = await storage.searchClientByPhone(normalizedPhone);
+      
+      // Save incoming message
+      const smsMessage = await storage.createSmsMessage({
+        phone: normalizedPhone,
+        message,
+        direction: 'incoming',
+        status: 'delivered',
+        clientName: client?.name || null,
+        clientId: client?.id || null,
+        textbeeMessageId: messageId || null,
+      });
+
+      res.json({ success: true, data: smsMessage });
+    } catch (error: any) {
+      console.error("Error processing SMS webhook:", error);
+      res.status(500).json({ success: false, message: error.message });
+    }
+  });
+
   const httpServer = createServer(app);
   return httpServer;
 }
