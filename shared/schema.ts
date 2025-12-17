@@ -136,6 +136,7 @@ export const companies = pgTable("companies", {
   city: text("city"), // Город
   address: text("address"), // Адрес
   phone: text("phone"), // Основной телефон
+  timezoneOffset: integer("timezone_offset").default(3), // Смещение часового пояса от UTC (3 = Москва, 5 = Уфа)
   
   // Timestamps
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
