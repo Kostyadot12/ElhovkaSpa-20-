@@ -438,3 +438,44 @@ export interface AdminAnalyticsResponse {
     endDate: string;
   };
 }
+
+// SMS Templates
+export const smsTemplates = pgTable("sms_templates", {
+  id: serial("id").primaryKey(),
+  name: text("name").notNull(),
+  content: text("content").notNull(),
+  isActive: boolean("is_active").default(true),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+export const insertSmsTemplateSchema = createInsertSchema(smsTemplates).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+});
+
+export type InsertSmsTemplate = z.infer<typeof insertSmsTemplateSchema>;
+export type SmsTemplate = typeof smsTemplates.$inferSelect;
+
+// SMS Messages (sent/received)
+export const smsMessages = pgTable("sms_messages", {
+  id: serial("id").primaryKey(),
+  bookingId: integer("booking_id"),
+  clientId: integer("client_id"),
+  clientName: text("client_name"),
+  phone: text("phone").notNull(),
+  message: text("message").notNull(),
+  direction: text("direction").notNull(), // 'outgoing' | 'incoming'
+  status: text("status").default("pending"), // 'pending' | 'sent' | 'delivered' | 'failed'
+  textbeeMessageId: text("textbee_message_id"), // ID from TextBee API
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const insertSmsMessageSchema = createInsertSchema(smsMessages).omit({
+  id: true,
+  createdAt: true,
+});
+
+export type InsertSmsMessage = z.infer<typeof insertSmsMessageSchema>;
+export type SmsMessage = typeof smsMessages.$inferSelect;

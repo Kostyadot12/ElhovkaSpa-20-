@@ -13,11 +13,17 @@ import {
   type InsertSale,
   type Company,
   type InsertCompany,
+  type SmsTemplate,
+  type InsertSmsTemplate,
+  type SmsMessage,
+  type InsertSmsMessage,
   bookings,
   goodsTransactions,
   sales,
   companies,
-  users 
+  users,
+  smsTemplates,
+  smsMessages 
 } from "@shared/schema";
 
 // Configure WebSocket for Neon
@@ -75,6 +81,18 @@ export interface IStorage {
   
   // Client search methods
   searchClientByPhone(phone: string): Promise<{ id: number; name: string; phone: string } | null>;
+  
+  // SMS Template methods
+  getSmsTemplates(): Promise<SmsTemplate[]>;
+  createSmsTemplate(data: InsertSmsTemplate): Promise<SmsTemplate>;
+  updateSmsTemplate(id: number, data: Partial<InsertSmsTemplate>): Promise<SmsTemplate | undefined>;
+  deleteSmsTemplate(id: number): Promise<void>;
+  
+  // SMS Message methods
+  getSmsMessages(filters?: { phone?: string; direction?: string }): Promise<SmsMessage[]>;
+  createSmsMessage(data: InsertSmsMessage): Promise<SmsMessage>;
+  updateSmsMessageStatus(id: number, status: string): Promise<void>;
+  getSmsChatsByPhone(): Promise<{ phone: string; clientName: string | null; lastMessage: string; lastMessageAt: Date; unreadCount: number }[]>;
 }
 
 // Helper function to convert datetime to unix timestamp
@@ -606,6 +624,74 @@ export class DbStorage implements IStorage {
     }
     
     return null;
+  }
+
+  // SMS Template methods
+  async getSmsTemplates(): Promise<SmsTemplate[]> {
+    return db.select().from(smsTemplates).orderBy(smsTemplates.createdAt);
+  }
+
+  async createSmsTemplate(data: InsertSmsTemplate): Promise<SmsTemplate> {
+    const result = await db.insert(smsTemplates).values(data).returning();
+    return result[0];
+  }
+
+  async updateSmsTemplate(id: number, data: Partial<InsertSmsTemplate>): Promise<SmsTemplate | undefined> {
+    const result = await db.update(smsTemplates)
+      .set({ ...data, updatedAt: new Date() })
+      .where(eq(smsTemplates.id, id))
+      .returning();
+    return result[0];
+  }
+
+  async deleteSmsTemplate(id: number): Promise<void> {
+    await db.delete(smsTemplates).where(eq(smsTemplates.id, id));
+  }
+
+  // SMS Message methods
+  async getSmsMessages(filters?: { phone?: string; direction?: string }): Promise<SmsMessage[]> {
+    let query = db.select().from(smsMessages);
+    
+    const conditions = [];
+    if (filters?.phone) {
+      conditions.push(eq(smsMessages.phone, filters.phone));
+    }
+    if (filters?.direction) {
+      conditions.push(eq(smsMessages.direction, filters.direction));
+    }
+    
+    if (conditions.length > 0) {
+      return db.select().from(smsMessages)
+        .where(and(...conditions))
+        .orderBy(smsMessages.createdAt);
+    }
+    
+    return db.select().from(smsMessages).orderBy(smsMessages.createdAt);
+  }
+
+  async createSmsMessage(data: InsertSmsMessage): Promise<SmsMessage> {
+    const result = await db.insert(smsMessages).values(data).returning();
+    return result[0];
+  }
+
+  async updateSmsMessageStatus(id: number, status: string): Promise<void> {
+    await db.update(smsMessages)
+      .set({ status })
+      .where(eq(smsMessages.id, id));
+  }
+
+  async getSmsChatsByPhone(): Promise<{ phone: string; clientName: string | null; lastMessage: string; lastMessageAt: Date; unreadCount: number }[]> {
+    const result = await db.execute(sql`
+      SELECT DISTINCT ON (phone) 
+        phone,
+        client_name as "clientName",
+        message as "lastMessage",
+        created_at as "lastMessageAt",
+        0 as "unreadCount"
+      FROM sms_messages
+      ORDER BY phone, created_at DESC
+    `);
+    return result.rows as any;
   }
 }
 
