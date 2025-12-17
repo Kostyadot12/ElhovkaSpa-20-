@@ -1423,32 +1423,43 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // Webhook for incoming SMS from TextBee
   app.post("/api/sms/webhook", async (req, res) => {
     try {
-      const { from, message, messageId } = req.body;
-      
       console.log("Received SMS webhook:", req.body);
       
-      if (!from || !message) {
-        return res.status(400).json({ success: false, message: "Invalid webhook data" });
+      const { webhookEvent, from, message, messageId, smsId, recipient, status } = req.body;
+      
+      // Handle delivery status updates
+      if (webhookEvent === 'MESSAGE_DELIVERED' || webhookEvent === 'MESSAGE_SENT') {
+        // Update existing message status if needed
+        console.log(`SMS ${webhookEvent}: ${recipient}, status: ${status}`);
+        return res.json({ success: true, message: `Status update received: ${webhookEvent}` });
+      }
+      
+      // Handle incoming SMS (MESSAGE_RECEIVED event or legacy format)
+      const senderPhone = from || recipient;
+      const smsMessage = message;
+      
+      if (!senderPhone || !smsMessage) {
+        return res.status(400).json({ success: false, message: "Invalid webhook data - missing phone or message" });
       }
 
       // Normalize phone number
-      const normalizedPhone = from.replace(/\D/g, '');
+      const normalizedPhone = senderPhone.replace(/\D/g, '');
       
       // Try to find client name
       const client = await storage.searchClientByPhone(normalizedPhone);
       
       // Save incoming message
-      const smsMessage = await storage.createSmsMessage({
+      const savedMessage = await storage.createSmsMessage({
         phone: normalizedPhone,
-        message,
+        message: smsMessage,
         direction: 'incoming',
         status: 'delivered',
         clientName: client?.name || null,
         clientId: client?.id || null,
-        textbeeMessageId: messageId || null,
+        textbeeMessageId: messageId || smsId || null,
       });
 
-      res.json({ success: true, data: smsMessage });
+      res.json({ success: true, data: savedMessage });
     } catch (error: any) {
       console.error("Error processing SMS webhook:", error);
       res.status(500).json({ success: false, message: error.message });
