@@ -1425,7 +1425,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     try {
       console.log("Received SMS webhook:", req.body);
       
-      const { webhookEvent, from, message, messageId, smsId, recipient, status } = req.body;
+      const { webhookEvent, from, message, messageId, smsId, recipient, status, sender } = req.body;
       
       // Handle delivery status updates
       if (webhookEvent === 'MESSAGE_DELIVERED' || webhookEvent === 'MESSAGE_SENT') {
@@ -1434,11 +1434,13 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return res.json({ success: true, message: `Status update received: ${webhookEvent}` });
       }
       
-      // Handle incoming SMS (MESSAGE_RECEIVED event or legacy format)
-      const senderPhone = from || recipient;
+      // Handle incoming SMS (MESSAGE_RECEIVED event)
+      // TextBee uses 'sender' field for incoming SMS
+      const senderPhone = sender || from || recipient;
       const smsMessage = message;
       
       if (!senderPhone || !smsMessage) {
+        console.log("Missing data - sender:", senderPhone, "message:", smsMessage);
         return res.status(400).json({ success: false, message: "Invalid webhook data - missing phone or message" });
       }
 

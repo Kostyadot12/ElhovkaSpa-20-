@@ -77,7 +77,7 @@ export default function SmsMonitoring() {
   // Fetch SMS messages from API
   const { data: messagesResponse, isLoading: messagesLoading } = useQuery<{ success: boolean; data: SmsMessage[] }>({
     queryKey: ['/api/sms/messages'],
-    refetchInterval: 10000, // Poll every 10 seconds
+    refetchInterval: 5000, // Poll every 5 seconds for real-time updates
   });
 
   // Fetch SMS templates
