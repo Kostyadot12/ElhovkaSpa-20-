@@ -72,6 +72,9 @@ export interface IStorage {
   getAllCompanies(): Promise<Company[]>; // Alias для совместимости
   getCompanyById(id: number): Promise<Company | undefined>;
   upsertCompany(data: InsertCompany): Promise<Company>;
+  
+  // Client search methods
+  searchClientByPhone(phone: string): Promise<{ id: number; name: string; phone: string } | null>;
 }
 
 // Helper function to convert datetime to unix timestamp
@@ -552,6 +555,49 @@ export class DbStorage implements IStorage {
       .returning();
     
     return result[0];
+  }
+
+  // Search client by phone number in bookings
+  async searchClientByPhone(phone: string): Promise<{ id: number; name: string; phone: string } | null> {
+    // Normalize phone - remove all non-digits
+    const normalizedPhone = phone.replace(/\D/g, '');
+    const phoneVariants = [
+      normalizedPhone,
+      normalizedPhone.slice(-10), // Last 10 digits
+      '7' + normalizedPhone.slice(-10), // With 7 prefix
+      '8' + normalizedPhone.slice(-10), // With 8 prefix
+      '+7' + normalizedPhone.slice(-10), // With +7 prefix
+    ];
+    
+    // Search in bookings fullData for client with matching phone
+    const result = await db.select({ fullData: bookings.fullData })
+      .from(bookings)
+      .limit(500)
+      .orderBy(sql`${bookings.datetime} DESC`);
+    
+    for (const row of result) {
+      const data = row.fullData as any;
+      const client = data?.client || data?.clients?.[0];
+      
+      if (client?.phone) {
+        const clientPhoneNormalized = client.phone.replace(/\D/g, '');
+        
+        // Check if any variant matches
+        for (const variant of phoneVariants) {
+          if (clientPhoneNormalized === variant || 
+              clientPhoneNormalized.endsWith(variant.slice(-10)) ||
+              variant.endsWith(clientPhoneNormalized.slice(-10))) {
+            return {
+              id: client.id,
+              name: client.name || 'Без имени',
+              phone: client.phone,
+            };
+          }
+        }
+      }
+    }
+    
+    return null;
   }
 }
 

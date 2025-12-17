@@ -1044,6 +1044,64 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  // Search client by phone number
+  app.get("/api/clients/search-by-phone", async (req, res) => {
+    try {
+      const { phone } = req.query;
+      
+      if (!phone || typeof phone !== 'string') {
+        return res.status(400).json({
+          success: false,
+          message: "Phone number is required",
+        });
+      }
+
+      const client = await storage.searchClientByPhone(phone);
+      
+      res.json({
+        success: true,
+        data: client,
+      });
+    } catch (error: any) {
+      console.error("Error in /api/clients/search-by-phone:", error);
+      res.status(500).json({
+        success: false,
+        message: error.message || "Failed to search client",
+      });
+    }
+  });
+
+  // Batch search clients by phone numbers
+  app.post("/api/clients/search-by-phones", async (req, res) => {
+    try {
+      const { phones } = req.body;
+      
+      if (!phones || !Array.isArray(phones)) {
+        return res.status(400).json({
+          success: false,
+          message: "Array of phone numbers is required",
+        });
+      }
+
+      const results: Record<string, { id: number; name: string; phone: string } | null> = {};
+      
+      for (const phone of phones) {
+        results[phone] = await storage.searchClientByPhone(phone);
+      }
+      
+      res.json({
+        success: true,
+        data: results,
+      });
+    } catch (error: any) {
+      console.error("Error in /api/clients/search-by-phones:", error);
+      res.status(500).json({
+        success: false,
+        message: error.message || "Failed to search clients",
+      });
+    }
+  });
+
   const httpServer = createServer(app);
   return httpServer;
 }

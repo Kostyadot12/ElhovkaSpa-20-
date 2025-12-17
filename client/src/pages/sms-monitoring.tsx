@@ -1,5 +1,6 @@
-import { useState } from "react";
-import { MessageSquare, Webhook, Settings, Send, ArrowUpRight, ArrowDownLeft, Percent, MessageCircle, Phone, Copy, Check, Wifi } from "lucide-react";
+import { useState, useEffect } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { MessageSquare, Webhook, Settings, Send, ArrowUpRight, ArrowDownLeft, Percent, MessageCircle, Phone, Copy, Check, Wifi, User } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -9,6 +10,13 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Separator } from "@/components/ui/separator";
 import { cn } from "@/lib/utils";
+import { apiRequest } from "@/lib/queryClient";
+
+interface ClientInfo {
+  id: number;
+  name: string;
+  phone: string;
+}
 
 interface SmsMessage {
   id: string;
@@ -20,6 +28,8 @@ interface SmsMessage {
 interface SmsConversation {
   id: string;
   phone: string;
+  clientName?: string;
+  clientId?: number;
   lastMessage: string;
   lastMessageTime: Date;
   unread: boolean;
@@ -83,13 +93,61 @@ function formatDate(date: Date): string {
   }
 }
 
+function getInitials(name: string): string {
+  return name.split(' ').map(n => n[0]).join('').toUpperCase().slice(0, 2);
+}
+
 export default function SmsMonitoring() {
-  const [selectedConversation, setSelectedConversation] = useState<SmsConversation | null>(mockConversations[0]);
+  const [conversations, setConversations] = useState<SmsConversation[]>(mockConversations);
+  const [selectedConversation, setSelectedConversation] = useState<SmsConversation | null>(null);
   const [messageInput, setMessageInput] = useState('');
   const [copied, setCopied] = useState(false);
+  const [clientsMap, setClientsMap] = useState<Record<string, ClientInfo | null>>({});
 
   const webhookUrl = `${window.location.origin}/api/webhooks/textbee`;
   const deviceId = '6941471afa641934d1373756';
+
+  // Fetch client info for all phone numbers
+  const phones = conversations.map(c => c.phone);
+  
+  const { data: clientsData } = useQuery<{ success: boolean; data: Record<string, ClientInfo | null> }>({
+    queryKey: ['/api/clients/search-by-phones', phones],
+    queryFn: async () => {
+      const response = await apiRequest('POST', '/api/clients/search-by-phones', { phones });
+      return response.json();
+    },
+    enabled: phones.length > 0,
+    staleTime: 1000 * 60 * 5,
+  });
+
+  // Update conversations with client names when data arrives
+  useEffect(() => {
+    if (clientsData?.success && clientsData.data) {
+      setClientsMap(clientsData.data);
+      
+      setConversations(prev => prev.map(conv => {
+        const client = clientsData.data[conv.phone];
+        if (client) {
+          return {
+            ...conv,
+            clientName: client.name,
+            clientId: client.id,
+          };
+        }
+        return conv;
+      }));
+    }
+  }, [clientsData]);
+
+  // Update selected conversation when conversations change
+  useEffect(() => {
+    if (selectedConversation) {
+      const updated = conversations.find(c => c.id === selectedConversation.id);
+      if (updated) {
+        setSelectedConversation(updated);
+      }
+    }
+  }, [conversations]);
 
   const handleCopyWebhook = () => {
     navigator.clipboard.writeText(webhookUrl);
@@ -185,7 +243,7 @@ export default function SmsMonitoring() {
                   </div>
                 </div>
                 <ScrollArea className="flex-1">
-                  {mockConversations.map((conv) => (
+                  {conversations.map((conv) => (
                     <div
                       key={conv.id}
                       className={cn(
@@ -199,16 +257,29 @@ export default function SmsMonitoring() {
                     >
                       <Avatar className="h-10 w-10">
                         <AvatarFallback className="bg-primary/10 text-primary">
-                          <Phone className="h-4 w-4" />
+                          {conv.clientName ? getInitials(conv.clientName) : <Phone className="h-4 w-4" />}
                         </AvatarFallback>
                       </Avatar>
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center justify-between gap-2">
-                          <span className="font-medium text-sm truncate">{conv.phone}</span>
+                          <div className="min-w-0">
+                            {conv.clientName ? (
+                              <span className="font-medium text-sm truncate block" data-testid={`client-name-${conv.id}`}>
+                                {conv.clientName}
+                              </span>
+                            ) : (
+                              <span className="font-medium text-sm truncate block">{conv.phone}</span>
+                            )}
+                          </div>
                           <span className="text-xs text-muted-foreground shrink-0">
                             {formatDate(conv.lastMessageTime)}
                           </span>
                         </div>
+                        {conv.clientName && (
+                          <p className="text-xs text-muted-foreground font-mono truncate">
+                            {conv.phone}
+                          </p>
+                        )}
                         <p className="text-sm text-muted-foreground truncate">
                           {conv.lastMessage}
                         </p>
@@ -227,15 +298,36 @@ export default function SmsMonitoring() {
                     <div className="p-4 border-b flex items-center gap-3">
                       <Avatar className="h-10 w-10">
                         <AvatarFallback className="bg-primary/10 text-primary">
-                          <Phone className="h-4 w-4" />
+                          {selectedConversation.clientName 
+                            ? getInitials(selectedConversation.clientName) 
+                            : <Phone className="h-4 w-4" />}
                         </AvatarFallback>
                       </Avatar>
                       <div>
-                        <h3 className="font-semibold">{selectedConversation.phone}</h3>
-                        <p className="text-xs text-muted-foreground">
-                          {selectedConversation.messages.length} сообщений
-                        </p>
+                        {selectedConversation.clientName ? (
+                          <>
+                            <h3 className="font-semibold" data-testid="selected-client-name">
+                              {selectedConversation.clientName}
+                            </h3>
+                            <p className="text-xs text-muted-foreground font-mono">
+                              {selectedConversation.phone}
+                            </p>
+                          </>
+                        ) : (
+                          <>
+                            <h3 className="font-semibold">{selectedConversation.phone}</h3>
+                            <p className="text-xs text-muted-foreground">
+                              {selectedConversation.messages.length} сообщений
+                            </p>
+                          </>
+                        )}
                       </div>
+                      {selectedConversation.clientId && (
+                        <Badge variant="secondary" className="ml-auto">
+                          <User className="h-3 w-3 mr-1" />
+                          ID: {selectedConversation.clientId}
+                        </Badge>
+                      )}
                     </div>
 
                     <ScrollArea className="flex-1 p-4">
