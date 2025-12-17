@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
-import { MessageSquare, Webhook, Settings, Send, ArrowUpRight, ArrowDownLeft, Percent, MessageCircle, Phone, Copy, Check, Wifi, Plus, Trash2, RefreshCw } from "lucide-react";
+import { MessageSquare, Webhook, Settings, Send, ArrowUpRight, ArrowDownLeft, Percent, MessageCircle, Phone, Copy, Check, Wifi, WifiOff, Plus, Trash2, RefreshCw, User, Download } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -62,7 +62,17 @@ export default function SmsMonitoring() {
   const { toast } = useToast();
 
   const webhookUrl = `${window.location.origin}/api/sms/webhook`;
-  const deviceId = '6941471afa641934d1373756';
+
+  // Fetch TextBee connection status
+  const { data: statusResponse } = useQuery<{ 
+    success: boolean; 
+    data: { connected: boolean; testMode: boolean; deviceId?: string; message: string } 
+  }>({
+    queryKey: ['/api/sms/status'],
+    refetchInterval: 30000, // Check every 30 seconds
+  });
+
+  const connectionStatus = statusResponse?.data || { connected: false, testMode: true, message: 'Checking...' };
 
   // Fetch SMS messages from API
   const { data: messagesResponse, isLoading: messagesLoading } = useQuery<{ success: boolean; data: SmsMessage[] }>({
@@ -119,13 +129,16 @@ export default function SmsMonitoring() {
         headers: { 'Content-Type': 'application/json' },
       });
     },
-    onSuccess: () => {
-      toast({ title: "SMS отправлена", description: "Сообщение сохранено (тестовый режим)" });
+    onSuccess: (data: any) => {
+      toast({ 
+        title: "SMS отправлена", 
+        description: data.testMode ? "Тестовый режим - сообщение сохранено" : "Сообщение отправлено успешно" 
+      });
       setMessageInput('');
       queryClient.invalidateQueries({ queryKey: ['/api/sms/messages'] });
     },
     onError: (error: any) => {
-      toast({ title: "Ошибка", description: error.message, variant: "destructive" });
+      toast({ title: "Ошибка отправки", description: error.message, variant: "destructive" });
     },
   });
 
@@ -161,6 +174,23 @@ export default function SmsMonitoring() {
     },
   });
 
+  // Sync received SMS mutation
+  const syncSmsMutation = useMutation({
+    mutationFn: async () => {
+      return apiRequest('/api/sms/sync-received', { method: 'POST' });
+    },
+    onSuccess: (data: any) => {
+      toast({ 
+        title: "Синхронизация завершена", 
+        description: data.message || `Добавлено ${data.data?.new || 0} новых сообщений` 
+      });
+      queryClient.invalidateQueries({ queryKey: ['/api/sms/messages'] });
+    },
+    onError: (error: any) => {
+      toast({ title: "Ошибка синхронизации", description: error.message, variant: "destructive" });
+    },
+  });
+
   const handleSendMessage = () => {
     if (!selectedPhone || !messageInput.trim()) return;
     sendSmsMutation.mutate({ phone: selectedPhone, message: messageInput.trim() });
@@ -185,11 +215,50 @@ export default function SmsMonitoring() {
 
   return (
     <div className="space-y-8">
-      <div>
-        <h1 className="text-3xl font-semibold mb-2">Мониторинг SMS</h1>
-        <p className="text-muted-foreground">
-          Отправка и получение SMS сообщений через TextBee
-        </p>
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <h1 className="text-3xl font-semibold mb-2">Мониторинг SMS</h1>
+          <p className="text-muted-foreground">
+            Отправка и получение SMS сообщений через TextBee
+          </p>
+        </div>
+        <div className="flex items-center gap-3">
+          <Badge 
+            variant={connectionStatus.connected ? "default" : "secondary"} 
+            className={connectionStatus.connected ? "bg-green-600" : ""}
+            data-testid="badge-connection-status"
+          >
+            {connectionStatus.connected ? (
+              <>
+                <Wifi className="h-3 w-3 mr-1" />
+                Подключено
+              </>
+            ) : (
+              <>
+                <WifiOff className="h-3 w-3 mr-1" />
+                {connectionStatus.testMode ? "Тестовый режим" : "Отключено"}
+              </>
+            )}
+          </Badge>
+          <Button
+            variant="outline"
+            onClick={() => syncSmsMutation.mutate()}
+            disabled={syncSmsMutation.isPending || !connectionStatus.connected}
+            data-testid="button-sync-sms"
+          >
+            {syncSmsMutation.isPending ? (
+              <>
+                <RefreshCw className="h-4 w-4 mr-2 animate-spin" />
+                Синхронизация...
+              </>
+            ) : (
+              <>
+                <Download className="h-4 w-4 mr-2" />
+                Синхронизировать
+              </>
+            )}
+          </Button>
+        </div>
       </div>
 
       <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
@@ -564,15 +633,29 @@ export default function SmsMonitoring() {
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-6">
-              <div className="flex items-center gap-3 p-4 rounded-lg bg-green-500/10 border border-green-500/20">
-                <Wifi className="h-5 w-5 text-green-600" />
-                <div>
-                  <p className="font-medium text-green-700 dark:text-green-400">Подключено</p>
-                  <p className="text-sm text-muted-foreground">
-                    Ваше устройство подключено и готово к отправке SMS
-                  </p>
+              {connectionStatus.connected ? (
+                <div className="flex items-center gap-3 p-4 rounded-lg bg-green-500/10 border border-green-500/20">
+                  <Wifi className="h-5 w-5 text-green-600" />
+                  <div>
+                    <p className="font-medium text-green-700 dark:text-green-400">Подключено</p>
+                    <p className="text-sm text-muted-foreground">
+                      Ваше устройство подключено и готово к отправке SMS
+                    </p>
+                  </div>
                 </div>
-              </div>
+              ) : (
+                <div className="flex items-center gap-3 p-4 rounded-lg bg-yellow-500/10 border border-yellow-500/20">
+                  <WifiOff className="h-5 w-5 text-yellow-600" />
+                  <div>
+                    <p className="font-medium text-yellow-700 dark:text-yellow-400">
+                      {connectionStatus.testMode ? "Тестовый режим" : "Отключено"}
+                    </p>
+                    <p className="text-sm text-muted-foreground">
+                      {connectionStatus.message}
+                    </p>
+                  </div>
+                </div>
+              )}
 
               <Separator />
 
@@ -581,7 +664,7 @@ export default function SmsMonitoring() {
                   <label className="text-sm font-medium mb-2 block">ID устройства</label>
                   <div className="flex gap-2">
                     <Input 
-                      value={deviceId} 
+                      value={connectionStatus.deviceId || "Не настроено"} 
                       readOnly 
                       className="font-mono"
                       data-testid="input-device-id"
@@ -590,8 +673,12 @@ export default function SmsMonitoring() {
                       size="icon" 
                       variant="outline"
                       onClick={() => {
-                        navigator.clipboard.writeText(deviceId);
+                        if (connectionStatus.deviceId) {
+                          navigator.clipboard.writeText(connectionStatus.deviceId);
+                          toast({ title: "Скопировано" });
+                        }
                       }}
+                      disabled={!connectionStatus.deviceId}
                       data-testid="button-copy-device-id"
                     >
                       <Copy className="h-4 w-4" />

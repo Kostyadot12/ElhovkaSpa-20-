@@ -1183,7 +1183,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  // Send SMS (TEST MODE - does not actually send, just saves to database)
+  // Send SMS via TextBee API
   app.post("/api/sms/send", async (req, res) => {
     try {
       const { phone, message, bookingId, clientId, clientName } = req.body;
@@ -1192,34 +1192,231 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return res.status(400).json({ success: false, message: "Phone and message are required" });
       }
 
-      // Normalize phone number
-      const normalizedPhone = phone.replace(/\D/g, '');
+      // Normalize phone number - ensure it starts with +7
+      let normalizedPhone = phone.replace(/\D/g, '');
       
-      // Save message to database (TEST MODE - not sending to TextBee)
+      // Handle Russian phone formats:
+      // 89991234567 -> 79991234567
+      // 79991234567 -> 79991234567  
+      // 9991234567 -> 79991234567
+      if (normalizedPhone.startsWith('8') && normalizedPhone.length === 11) {
+        normalizedPhone = '7' + normalizedPhone.slice(1);
+      } else if (normalizedPhone.length === 10 && !normalizedPhone.startsWith('7')) {
+        normalizedPhone = '7' + normalizedPhone;
+      }
+      
+      const formattedPhone = `+${normalizedPhone}`;
+      
+      const apiKey = process.env.TEXTBEE_API_KEY;
+      const deviceId = process.env.TEXTBEE_DEVICE_ID;
+      
+      if (!apiKey || !deviceId) {
+        // Fallback to test mode if API credentials not configured
+        const smsMessage = await storage.createSmsMessage({
+          phone: normalizedPhone,
+          message,
+          direction: 'outgoing',
+          status: 'sent',
+          bookingId: bookingId || null,
+          clientId: clientId || null,
+          clientName: clientName || null,
+          textbeeMessageId: `test_${Date.now()}`,
+        });
+
+        console.log(`[TEST MODE] SMS saved (API not configured):`);
+        console.log(`  To: ${normalizedPhone}`);
+        
+        return res.json({ 
+          success: true, 
+          data: smsMessage,
+          testMode: true,
+          message: "SMS saved (test mode - API not configured)"
+        });
+      }
+
+      // Send via TextBee API
+      const textbeeUrl = `https://api.textbee.dev/api/v1/gateway/devices/${deviceId}/send-sms`;
+      
+      console.log(`[TextBee] Sending SMS to ${formattedPhone}...`);
+      
+      const textbeeResponse = await fetch(textbeeUrl, {
+        method: 'POST',
+        headers: {
+          'x-api-key': apiKey,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          recipients: [formattedPhone],
+          message: message,
+        }),
+      });
+
+      const textbeeResult = await textbeeResponse.json();
+      
+      if (!textbeeResponse.ok) {
+        console.error('[TextBee] API Error:', textbeeResult);
+        throw new Error(textbeeResult.message || 'Failed to send SMS via TextBee');
+      }
+
+      console.log(`[TextBee] SMS sent successfully:`, textbeeResult);
+
+      // Save message to database with success status
       const smsMessage = await storage.createSmsMessage({
         phone: normalizedPhone,
         message,
         direction: 'outgoing',
-        status: 'sent', // In test mode, mark as sent immediately
+        status: 'sent',
         bookingId: bookingId || null,
         clientId: clientId || null,
         clientName: clientName || null,
-        textbeeMessageId: `test_${Date.now()}`, // Mock ID for test mode
+        textbeeMessageId: textbeeResult.data?.messageId || textbeeResult.messageId || null,
       });
-
-      console.log(`[TEST MODE] SMS saved to database (not actually sent):`);
-      console.log(`  To: ${normalizedPhone}`);
-      console.log(`  Message: ${message}`);
 
       res.json({ 
         success: true, 
         data: smsMessage,
-        testMode: true,
-        message: "SMS saved (test mode - not actually sent)"
+        testMode: false,
+        message: "SMS отправлена успешно"
       });
     } catch (error: any) {
       console.error("Error sending SMS:", error);
       res.status(500).json({ success: false, message: error.message });
+    }
+  });
+
+  // Fetch received SMS from TextBee API (for polling/sync)
+  app.post("/api/sms/sync-received", async (req, res) => {
+    try {
+      const apiKey = process.env.TEXTBEE_API_KEY;
+      const deviceId = process.env.TEXTBEE_DEVICE_ID;
+      
+      if (!apiKey || !deviceId) {
+        return res.status(400).json({ 
+          success: false, 
+          message: "TextBee API credentials not configured" 
+        });
+      }
+
+      const textbeeUrl = `https://api.textbee.dev/api/v1/gateway/devices/${deviceId}/get-received-sms`;
+      
+      console.log('[TextBee] Fetching received SMS...');
+      
+      const textbeeResponse = await fetch(textbeeUrl, {
+        method: 'GET',
+        headers: {
+          'x-api-key': apiKey,
+        },
+      });
+
+      const textbeeResult = await textbeeResponse.json();
+      
+      if (!textbeeResponse.ok) {
+        console.error('[TextBee] API Error:', textbeeResult);
+        throw new Error(textbeeResult.message || 'Failed to fetch SMS from TextBee');
+      }
+
+      const receivedMessages = textbeeResult.data || [];
+      console.log(`[TextBee] Received ${receivedMessages.length} messages`);
+
+      let newCount = 0;
+      
+      // Process each received message
+      for (const msg of receivedMessages) {
+        const senderPhone = msg.sender || msg.from || '';
+        const normalizedPhone = senderPhone.replace(/\D/g, '');
+        const messageText = msg.message || msg.body || '';
+        const messageId = msg._id || msg.id || msg.messageId;
+        
+        if (!normalizedPhone || !messageText) continue;
+        
+        // Check if message already exists
+        const existingMessages = await storage.getSmsMessages({ phone: normalizedPhone });
+        const alreadyExists = existingMessages.some(m => 
+          m.textbeeMessageId === messageId || 
+          (m.direction === 'incoming' && m.message === messageText && m.phone === normalizedPhone)
+        );
+        
+        if (!alreadyExists) {
+          // Try to find client by phone
+          const client = await storage.searchClientByPhone(normalizedPhone);
+          
+          await storage.createSmsMessage({
+            phone: normalizedPhone,
+            message: messageText,
+            direction: 'incoming',
+            status: 'delivered',
+            clientName: client?.name || null,
+            clientId: client?.id || null,
+            textbeeMessageId: messageId,
+          });
+          newCount++;
+        }
+      }
+
+      console.log(`[TextBee] Added ${newCount} new messages`);
+
+      res.json({ 
+        success: true, 
+        data: { 
+          total: receivedMessages.length,
+          new: newCount,
+        },
+        message: `Синхронизировано ${newCount} новых сообщений`
+      });
+    } catch (error: any) {
+      console.error("Error syncing received SMS:", error);
+      res.status(500).json({ success: false, message: error.message });
+    }
+  });
+
+  // Get TextBee connection status
+  app.get("/api/sms/status", async (req, res) => {
+    try {
+      const apiKey = process.env.TEXTBEE_API_KEY;
+      const deviceId = process.env.TEXTBEE_DEVICE_ID;
+      
+      if (!apiKey || !deviceId) {
+        return res.json({ 
+          success: true, 
+          data: { 
+            connected: false, 
+            testMode: true,
+            message: "API credentials not configured" 
+          }
+        });
+      }
+
+      // Test connection by fetching device info
+      const textbeeUrl = `https://api.textbee.dev/api/v1/gateway/devices/${deviceId}/get-received-sms?limit=1`;
+      
+      const textbeeResponse = await fetch(textbeeUrl, {
+        method: 'GET',
+        headers: {
+          'x-api-key': apiKey,
+        },
+      });
+
+      const connected = textbeeResponse.ok;
+
+      res.json({ 
+        success: true, 
+        data: { 
+          connected,
+          testMode: false,
+          deviceId: deviceId.slice(0, 8) + '...',
+          message: connected ? "Connected to TextBee" : "Connection failed"
+        }
+      });
+    } catch (error: any) {
+      console.error("Error checking TextBee status:", error);
+      res.json({ 
+        success: true, 
+        data: { 
+          connected: false, 
+          testMode: true,
+          message: error.message 
+        }
+      });
     }
   });
 
