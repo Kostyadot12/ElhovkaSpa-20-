@@ -1423,14 +1423,17 @@ export class YClientsService {
       updatePayload.save_if_busy = true;
       
       // Convert datetime from Unix timestamp to string format if needed
+      // YClients stores datetime as Unix timestamp in UTC, but API expects Moscow time (UTC+3)
       if (typeof updatePayload.datetime === 'number') {
-        const date = new Date(updatePayload.datetime * 1000);
-        const year = date.getFullYear();
-        const month = String(date.getMonth() + 1).padStart(2, '0');
-        const day = String(date.getDate()).padStart(2, '0');
-        const hours = String(date.getHours()).padStart(2, '0');
-        const minutes = String(date.getMinutes()).padStart(2, '0');
-        const seconds = String(date.getSeconds()).padStart(2, '0');
+        // Add 3 hours offset for Moscow timezone (UTC+3)
+        const moscowOffsetMs = 3 * 60 * 60 * 1000;
+        const date = new Date(updatePayload.datetime * 1000 + moscowOffsetMs);
+        const year = date.getUTCFullYear();
+        const month = String(date.getUTCMonth() + 1).padStart(2, '0');
+        const day = String(date.getUTCDate()).padStart(2, '0');
+        const hours = String(date.getUTCHours()).padStart(2, '0');
+        const minutes = String(date.getUTCMinutes()).padStart(2, '0');
+        const seconds = String(date.getUTCSeconds()).padStart(2, '0');
         updatePayload.datetime = `${year}-${month}-${day} ${hours}:${minutes}:${seconds}`;
       }
 
