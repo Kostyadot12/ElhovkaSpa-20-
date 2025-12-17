@@ -1412,61 +1412,26 @@ export class YClientsService {
         throw new Error(`Booking ${recordId} not found in database`);
       }
 
-      // Extract required fields from fullData for the YClients API
+      // Deep clone the full booking data to preserve all fields including resource_instance_ids
       const fullData = existingBooking.fullData as any;
+      const updatePayload = JSON.parse(JSON.stringify(fullData));
       
-      console.log(`[YClients] Existing fullData keys:`, Object.keys(fullData || {}));
-      console.log(`[YClients] fullData.staff_id:`, fullData?.staff_id);
-      console.log(`[YClients] fullData.datetime:`, fullData?.datetime);
-      console.log(`[YClients] fullData.seance_length:`, fullData?.seance_length);
-      console.log(`[YClients] fullData.services:`, fullData?.services?.length);
-      console.log(`[YClients] fullData.client:`, fullData?.client?.id);
+      // Update attendance
+      updatePayload.attendance = attendance;
       
-      // Build update payload - use the full original data and just update attendance
-      // This ensures all required fields are preserved
-      const updatePayload: any = {
-        attendance,
-        id: recordId,
-      };
-      
-      // Add required fields from existing record - use !== undefined to include 0 values
-      if (fullData.staff_id !== undefined) {
-        updatePayload.staff_id = fullData.staff_id;
-      }
-      
-      // datetime might be stored as Unix timestamp - convert to ISO string format "YYYY-MM-DD HH:mm:ss"
-      if (fullData.datetime !== undefined) {
-        // Check if datetime is a number (Unix timestamp) or string
-        if (typeof fullData.datetime === 'number') {
-          const date = new Date(fullData.datetime * 1000);
-          const year = date.getFullYear();
-          const month = String(date.getMonth() + 1).padStart(2, '0');
-          const day = String(date.getDate()).padStart(2, '0');
-          const hours = String(date.getHours()).padStart(2, '0');
-          const minutes = String(date.getMinutes()).padStart(2, '0');
-          const seconds = String(date.getSeconds()).padStart(2, '0');
-          updatePayload.datetime = `${year}-${month}-${day} ${hours}:${minutes}:${seconds}`;
-        } else {
-          updatePayload.datetime = fullData.datetime;
-        }
-      }
-      
-      // seance_length can be 0, so check for undefined specifically
-      if (fullData.seance_length !== undefined) {
-        updatePayload.seance_length = fullData.seance_length;
-      }
-      
-      // Use full services array as received from API
-      if (fullData.services && Array.isArray(fullData.services)) {
-        updatePayload.services = fullData.services;
-      }
-      
-      // Use full client object as received from API
-      if (fullData.client) {
-        updatePayload.client = fullData.client;
+      // Convert datetime from Unix timestamp to string format if needed
+      if (typeof updatePayload.datetime === 'number') {
+        const date = new Date(updatePayload.datetime * 1000);
+        const year = date.getFullYear();
+        const month = String(date.getMonth() + 1).padStart(2, '0');
+        const day = String(date.getDate()).padStart(2, '0');
+        const hours = String(date.getHours()).padStart(2, '0');
+        const minutes = String(date.getMinutes()).padStart(2, '0');
+        const seconds = String(date.getSeconds()).padStart(2, '0');
+        updatePayload.datetime = `${year}-${month}-${day} ${hours}:${minutes}:${seconds}`;
       }
 
-      console.log(`[YClients] Sending update with payload:`, JSON.stringify(updatePayload));
+      console.log(`[YClients] Sending full payload with attendance=${attendance}, datetime=${updatePayload.datetime}`);
 
       const response = await this.client.put<YClientsApiResponse<BookingRecord>>(
         `/record/${companyId}/${recordId}`,
