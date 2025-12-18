@@ -1307,6 +1307,192 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  // Bulk SMS sending endpoint
+  app.post("/api/sms/send-bulk", async (req, res) => {
+    try {
+      const { bookings, message, actionMappings } = req.body;
+      
+      if (!bookings || !Array.isArray(bookings) || bookings.length === 0) {
+        return res.status(400).json({ success: false, message: "Bookings array is required" });
+      }
+      
+      if (!message || !message.trim()) {
+        return res.status(400).json({ success: false, message: "Message is required" });
+      }
+
+      const apiKey = process.env.TEXTBEE_API_KEY;
+      const deviceId = process.env.TEXTBEE_DEVICE_ID;
+      const isTestMode = !apiKey || !deviceId;
+
+      const hasActions = actionMappings && Object.keys(actionMappings).length > 0;
+      let successCount = 0;
+      let failCount = 0;
+      const results: any[] = [];
+
+      if (isTestMode) {
+        console.log(`[TextBee Bulk TEST MODE] Starting bulk SMS (API not configured) to ${bookings.length} recipients...`);
+      } else {
+        console.log(`[TextBee Bulk] Starting bulk SMS send to ${bookings.length} recipients...`);
+      }
+
+      // Send SMS to each booking with a small delay to avoid rate limiting
+      for (const booking of bookings) {
+        try {
+          const { bookingId, companyId, phone, clientId, clientName } = booking;
+          
+          if (!phone) {
+            // Save failed attempt to DB for audit trail
+            await storage.createSmsMessage({
+              phone: '',
+              message,
+              direction: 'outgoing',
+              status: 'failed',
+              bookingId: bookingId || null,
+              companyId: companyId || null,
+              clientId: clientId || null,
+              clientName: clientName || null,
+              actionMappings: hasActions ? JSON.stringify(actionMappings) : null,
+              isActionPending: false,
+            });
+            failCount++;
+            results.push({ bookingId, success: false, error: "No phone number" });
+            continue;
+          }
+
+          // Normalize phone number
+          let normalizedPhone = phone.replace(/\D/g, '');
+          if (normalizedPhone.startsWith('8') && normalizedPhone.length === 11) {
+            normalizedPhone = '7' + normalizedPhone.slice(1);
+          } else if (normalizedPhone.length === 10 && !normalizedPhone.startsWith('7')) {
+            normalizedPhone = '7' + normalizedPhone;
+          }
+          
+          const formattedPhone = `+${normalizedPhone}`;
+
+          // Test mode: save to DB without sending
+          if (isTestMode) {
+            const smsMessage = await storage.createSmsMessage({
+              phone: normalizedPhone,
+              message,
+              direction: 'outgoing',
+              status: 'sent',
+              bookingId: bookingId || null,
+              companyId: companyId || null,
+              clientId: clientId || null,
+              clientName: clientName || null,
+              textbeeMessageId: `test_bulk_${Date.now()}_${bookingId}`,
+              actionMappings: hasActions ? JSON.stringify(actionMappings) : null,
+              isActionPending: hasActions,
+            });
+
+            console.log(`[TextBee Bulk TEST] SMS saved for ${formattedPhone} booking ${bookingId}`);
+            successCount++;
+            results.push({ bookingId, success: true, smsId: smsMessage.id, testMode: true });
+            continue;
+          }
+
+          // Send via TextBee API
+          const textbeeUrl = `https://api.textbee.dev/api/v1/gateway/devices/${deviceId}/send-sms`;
+          
+          const textbeeResponse = await fetch(textbeeUrl, {
+            method: 'POST',
+            headers: {
+              'x-api-key': apiKey!,
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({
+              recipients: [formattedPhone],
+              message: message,
+            }),
+          });
+
+          const textbeeResult = await textbeeResponse.json();
+          
+          if (!textbeeResponse.ok) {
+            console.error(`[TextBee Bulk] Failed to send to ${formattedPhone}:`, textbeeResult);
+            // Save failed attempt to DB
+            await storage.createSmsMessage({
+              phone: normalizedPhone,
+              message,
+              direction: 'outgoing',
+              status: 'failed',
+              bookingId: bookingId || null,
+              companyId: companyId || null,
+              clientId: clientId || null,
+              clientName: clientName || null,
+              actionMappings: hasActions ? JSON.stringify(actionMappings) : null,
+              isActionPending: false,
+            });
+            failCount++;
+            results.push({ bookingId, success: false, error: textbeeResult.message });
+            continue;
+          }
+
+          // Save message to database
+          const smsMessage = await storage.createSmsMessage({
+            phone: normalizedPhone,
+            message,
+            direction: 'outgoing',
+            status: 'sent',
+            bookingId: bookingId || null,
+            companyId: companyId || null,
+            clientId: clientId || null,
+            clientName: clientName || null,
+            textbeeMessageId: textbeeResult.data?.smsBatchId || textbeeResult.data?.messageId || null,
+            actionMappings: hasActions ? JSON.stringify(actionMappings) : null,
+            isActionPending: hasActions,
+          });
+
+          console.log(`[TextBee Bulk] SMS sent to ${formattedPhone} for booking ${bookingId}`);
+          successCount++;
+          results.push({ bookingId, success: true, smsId: smsMessage.id });
+
+          // Small delay between messages to avoid rate limiting (200ms)
+          await new Promise(resolve => setTimeout(resolve, 200));
+        } catch (err: any) {
+          console.error(`[TextBee Bulk] Error sending to booking ${booking.bookingId}:`, err);
+          // Save failed attempt to DB
+          try {
+            await storage.createSmsMessage({
+              phone: booking.phone?.replace(/\D/g, '') || '',
+              message,
+              direction: 'outgoing',
+              status: 'failed',
+              bookingId: booking.bookingId || null,
+              companyId: booking.companyId || null,
+              clientId: booking.clientId || null,
+              clientName: booking.clientName || null,
+              actionMappings: hasActions ? JSON.stringify(actionMappings) : null,
+              isActionPending: false,
+            });
+          } catch (saveErr) {
+            console.error(`[TextBee Bulk] Failed to save error record:`, saveErr);
+          }
+          failCount++;
+          results.push({ bookingId: booking.bookingId, success: false, error: err.message });
+        }
+      }
+
+      console.log(`[TextBee Bulk] Completed: ${successCount} success, ${failCount} failed${isTestMode ? ' (TEST MODE)' : ''}`);
+
+      res.json({ 
+        success: true, 
+        data: {
+          successCount,
+          failCount,
+          results,
+          testMode: isTestMode,
+        },
+        message: isTestMode 
+          ? `[TEST MODE] Сохранено: ${successCount}, Ошибок: ${failCount}`
+          : `Отправлено: ${successCount}, Ошибок: ${failCount}`
+      });
+    } catch (error: any) {
+      console.error("Error in bulk SMS send:", error);
+      res.status(500).json({ success: false, message: error.message });
+    }
+  });
+
   // Fetch received SMS from TextBee API (for polling/sync)
   app.post("/api/sms/sync-received", async (req, res) => {
     try {
