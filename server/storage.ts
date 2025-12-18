@@ -98,6 +98,7 @@ export interface IStorage {
   getSmsChatsByPhone(): Promise<{ phone: string; clientName: string | null; lastMessage: string; lastMessageAt: Date; unreadCount: number }[]>;
   findPendingActionByPhone(phone: string): Promise<SmsMessage | null>;
   markActionHandled(id: number, action: string): Promise<void>;
+  getLastSmsForBookings(bookingIds: number[]): Promise<Map<number, { sentAt: Date; status: string }>>;
   
   // Local Confirmation methods
   getLocalConfirmations(filters?: { startDate?: Date; endDate?: Date; companyId?: number }): Promise<LocalConfirmation[]>;
@@ -728,6 +729,32 @@ export class DbStorage implements IStorage {
         isActionPending: false 
       })
       .where(eq(smsMessages.id, id));
+  }
+
+  async getLastSmsForBookings(bookingIds: number[]): Promise<Map<number, { sentAt: Date; status: string }>> {
+    const result = new Map<number, { sentAt: Date; status: string }>();
+    
+    if (bookingIds.length === 0) return result;
+    
+    // Get last outgoing SMS for each booking
+    const messages = await db.select().from(smsMessages)
+      .where(and(
+        sql`${smsMessages.bookingId} IN (${sql.join(bookingIds.map(id => sql`${id}`), sql`, `)})`,
+        eq(smsMessages.direction, 'outgoing')
+      ))
+      .orderBy(desc(smsMessages.createdAt));
+    
+    // Group by bookingId and take the most recent one
+    for (const msg of messages) {
+      if (msg.bookingId && !result.has(msg.bookingId)) {
+        result.set(msg.bookingId, {
+          sentAt: msg.createdAt,
+          status: msg.status || 'sent',
+        });
+      }
+    }
+    
+    return result;
   }
 
   // Local Confirmation methods

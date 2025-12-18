@@ -1183,6 +1183,33 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  // Get last SMS status for bookings
+  app.post("/api/sms/booking-status", async (req, res) => {
+    try {
+      const { bookingIds } = req.body;
+      
+      if (!bookingIds || !Array.isArray(bookingIds)) {
+        return res.status(400).json({ success: false, message: "bookingIds array is required" });
+      }
+      
+      const smsStatusMap = await storage.getLastSmsForBookings(bookingIds);
+      
+      // Convert Map to object for JSON serialization
+      const data: Record<number, { sentAt: string; status: string }> = {};
+      smsStatusMap.forEach((value, key) => {
+        data[key] = {
+          sentAt: value.sentAt.toISOString(),
+          status: value.status,
+        };
+      });
+      
+      res.json({ success: true, data });
+    } catch (error: any) {
+      console.error("Error getting SMS status for bookings:", error);
+      res.status(500).json({ success: false, message: error.message });
+    }
+  });
+
   // Send SMS via TextBee API
   app.post("/api/sms/send", async (req, res) => {
     try {

@@ -1,6 +1,6 @@
-import { useState } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
-import { format } from "date-fns";
+import { format, formatDistanceToNow } from "date-fns";
 import { ru } from "date-fns/locale";
 import { Phone, User, MapPin, Clock, Calendar, CheckCircle2, XCircle, AlertCircle, Download, RefreshCw, MessageSquare, Send, Plus, X, ThumbsUp, Users } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -142,6 +142,38 @@ export default function Confirmations() {
   });
   const templates = templatesResponse?.data || [];
 
+  // Get waiting bookings IDs for SMS status query
+  const waitingBookingIds = useMemo(() => {
+    return bookings
+      .filter(b => getBookingStatus(b) === 'waiting')
+      .map(b => b.id);
+  }, [bookings]);
+
+  // SMS status for bookings
+  const { data: smsStatusResponse } = useQuery<{ 
+    success: boolean; 
+    data: Record<number, { sentAt: string; status: string }> 
+  }>({
+    queryKey: ['/api/sms/booking-status', waitingBookingIds],
+    queryFn: async () => {
+      if (waitingBookingIds.length === 0) {
+        return { success: true, data: {} };
+      }
+      const response = await apiRequest('POST', '/api/sms/booking-status', { bookingIds: waitingBookingIds });
+      return response.json();
+    },
+    enabled: waitingBookingIds.length > 0,
+    staleTime: 1000 * 30, // 30 seconds
+  });
+  const smsStatusMap = smsStatusResponse?.data || {};
+
+  // Cooldown period for SMS resend (2 hours in ms)
+  const SMS_COOLDOWN_MS = 2 * 60 * 60 * 1000;
+
+  // State for SMS confirmation dialog
+  const [confirmSmsDialogOpen, setConfirmSmsDialogOpen] = useState(false);
+  const [pendingSmsBooking, setPendingSmsBooking] = useState<BookingRecord | null>(null);
+
   // Send SMS mutation
   const sendSmsMutation = useMutation({
     mutationFn: async (data: { 
@@ -166,7 +198,15 @@ export default function Confirmations() {
       setSmsDialogOpen(false);
       setSmsMessage("");
       setSmsBooking(null);
+      setConfirmSmsDialogOpen(false);
+      setPendingSmsBooking(null);
       queryClient.invalidateQueries({ queryKey: ['/api/sms/messages'] });
+      // Invalidate all booking-status queries (prefix match)
+      queryClient.invalidateQueries({ 
+        predicate: (query) => 
+          Array.isArray(query.queryKey) && 
+          query.queryKey[0] === '/api/sms/booking-status'
+      });
     },
     onError: (error: any) => {
       toast({
@@ -174,6 +214,9 @@ export default function Confirmations() {
         description: error.message || "Не удалось отправить SMS",
         variant: "destructive",
       });
+      // Reset pending state on error so user can retry
+      setConfirmSmsDialogOpen(false);
+      setPendingSmsBooking(null);
     },
   });
 
@@ -254,8 +297,8 @@ export default function Confirmations() {
     });
   };
 
-  const handleOpenSmsDialog = (booking: BookingRecord, e: React.MouseEvent) => {
-    e.stopPropagation();
+  const handleOpenSmsDialog = (booking: BookingRecord, e?: React.MouseEvent) => {
+    e?.stopPropagation();
     setSmsBooking(booking);
     setSmsMessage("");
     setSmsDialogOpen(true);
@@ -756,18 +799,57 @@ export default function Confirmations() {
                       {serviceName}
                     </p>
 
-                    {status === 'waiting' && clientPhone && (
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        className="w-full mt-2"
-                        onClick={(e) => handleOpenSmsDialog(booking, e)}
-                        data-testid={`button-send-sms-${booking.id}`}
-                      >
-                        <MessageSquare className="h-4 w-4 mr-2" />
-                        Отправить SMS
-                      </Button>
-                    )}
+                    {status === 'waiting' && clientPhone && (() => {
+                      const smsStatus = smsStatusMap[booking.id];
+                      const sentAt = smsStatus ? new Date(smsStatus.sentAt) : null;
+                      const timeSinceSent = sentAt ? Date.now() - sentAt.getTime() : Infinity;
+                      const canResend = timeSinceSent >= SMS_COOLDOWN_MS;
+                      const isSending = sendSmsMutation.isPending && smsBooking?.id === booking.id;
+
+                      if (sentAt && !canResend) {
+                        // Show time since sent with disabled state
+                        return (
+                          <div className="w-full mt-2 space-y-1">
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              className="w-full bg-muted/50"
+                              disabled
+                              data-testid={`button-sms-sent-${booking.id}`}
+                            >
+                              {isSending ? (
+                                <RefreshCw className="h-4 w-4 mr-2 animate-spin" />
+                              ) : (
+                                <MessageSquare className="h-4 w-4 mr-2" />
+                              )}
+                              Отправлено {formatDistanceToNow(sentAt, { locale: ru, addSuffix: true })}
+                            </Button>
+                          </div>
+                        );
+                      }
+
+                      return (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="w-full mt-2"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setPendingSmsBooking(booking);
+                            setConfirmSmsDialogOpen(true);
+                          }}
+                          disabled={isSending}
+                          data-testid={`button-send-sms-${booking.id}`}
+                        >
+                          {isSending ? (
+                            <RefreshCw className="h-4 w-4 mr-2 animate-spin" />
+                          ) : (
+                            <MessageSquare className="h-4 w-4 mr-2" />
+                          )}
+                          {sentAt && canResend ? 'Отправить снова' : 'Отправить SMS'}
+                        </Button>
+                      );
+                    })()}
                   </div>
                 </CardContent>
               </Card>
@@ -1058,6 +1140,69 @@ export default function Confirmations() {
                   Отправить всем ({waitingBookingsWithPhone.length})
                 </>
               )}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* SMS Confirmation Dialog */}
+      <Dialog open={confirmSmsDialogOpen} onOpenChange={(open) => {
+        setConfirmSmsDialogOpen(open);
+        if (!open) setPendingSmsBooking(null);
+      }}>
+        <DialogContent className="sm:max-w-[400px]">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <MessageSquare className="h-5 w-5" />
+              Подтверждение отправки
+            </DialogTitle>
+          </DialogHeader>
+          
+          {pendingSmsBooking && (
+            <div className="space-y-4">
+              <div className="p-3 bg-muted rounded-lg">
+                <div className="flex items-center gap-2 mb-2">
+                  <User className="h-4 w-4 text-muted-foreground" />
+                  <span className="font-medium">
+                    {pendingSmsBooking.client?.name || pendingSmsBooking.clients?.[0]?.name || "Клиент"}
+                  </span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <Phone className="h-4 w-4 text-muted-foreground" />
+                  <span className="font-mono text-sm">
+                    {pendingSmsBooking.client?.phone || pendingSmsBooking.clients?.[0]?.phone}
+                  </span>
+                </div>
+              </div>
+
+              <p className="text-sm text-muted-foreground text-center">
+                Отправить SMS с напоминанием этому клиенту?
+              </p>
+            </div>
+          )}
+
+          <DialogFooter className="gap-2">
+            <Button
+              variant="outline"
+              onClick={() => {
+                setConfirmSmsDialogOpen(false);
+                setPendingSmsBooking(null);
+              }}
+              data-testid="button-cancel-confirm-sms"
+            >
+              Отмена
+            </Button>
+            <Button
+              onClick={() => {
+                if (pendingSmsBooking) {
+                  handleOpenSmsDialog(pendingSmsBooking);
+                  setConfirmSmsDialogOpen(false);
+                }
+              }}
+              data-testid="button-proceed-send-sms"
+            >
+              <Send className="h-4 w-4 mr-2" />
+              Да, отправить
             </Button>
           </DialogFooter>
         </DialogContent>
