@@ -90,6 +90,7 @@ export interface IStorage {
   
   // SMS Template methods
   getSmsTemplates(): Promise<SmsTemplate[]>;
+  getSmsTemplateById(id: number): Promise<SmsTemplate | undefined>;
   createSmsTemplate(data: InsertSmsTemplate): Promise<SmsTemplate>;
   updateSmsTemplate(id: number, data: Partial<InsertSmsTemplate>): Promise<SmsTemplate | undefined>;
   deleteSmsTemplate(id: number): Promise<void>;
@@ -650,6 +651,11 @@ export class DbStorage implements IStorage {
   // SMS Template methods
   async getSmsTemplates(): Promise<SmsTemplate[]> {
     return db.select().from(smsTemplates).orderBy(smsTemplates.createdAt);
+  }
+
+  async getSmsTemplateById(id: number): Promise<SmsTemplate | undefined> {
+    const result = await db.select().from(smsTemplates).where(eq(smsTemplates.id, id)).limit(1);
+    return result[0];
   }
 
   async createSmsTemplate(data: InsertSmsTemplate): Promise<SmsTemplate> {

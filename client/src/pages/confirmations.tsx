@@ -98,7 +98,7 @@ export default function Confirmations() {
 
   const { data: companiesResponse } = useQuery<{
     success: boolean;
-    data: Array<{ id: number; title: string; publicTitle?: string; shortTitle?: string; city: string }>;
+    data: Array<{ id: number; title: string; publicTitle?: string; shortTitle?: string; city: string; address?: string; phone?: string }>;
   }>({
     queryKey: ['/api/companies'],
     staleTime: 1000 * 60 * 10,
@@ -106,6 +106,27 @@ export default function Confirmations() {
 
   const companies = companiesResponse?.data || [];
   const companyMap = new Map(companies.map(c => [c.id, c.shortTitle || c.publicTitle || c.title]));
+  const companyDataMap = new Map(companies.map(c => [c.id, c]));
+
+  const substituteMacros = (template: string, booking: BookingRecord): string => {
+    const clientName = booking.client?.name || booking.clients?.[0]?.name || "Клиент";
+    const company = companyDataMap.get(booking.company_id);
+    const serviceTitle = booking.services?.[0]?.title || "услуга";
+    
+    const visitDate = new Date(booking.datetime * 1000);
+    const formattedDate = format(visitDate, "d MMMM", { locale: ru });
+    const formattedTime = format(visitDate, "HH:mm");
+    
+    return template
+      .replace(/{client_name}/g, clientName)
+      .replace(/{visit_date}/g, formattedDate)
+      .replace(/{visit_time}/g, formattedTime)
+      .replace(/{service_title}/g, serviceTitle)
+      .replace(/{branch_name}/g, company?.shortTitle || company?.publicTitle || company?.title || "Клиника")
+      .replace(/{branch_address}/g, company?.address || "")
+      .replace(/{branch_phone}/g, company?.phone || "")
+      .replace(/{branch_city}/g, company?.city || "");
+  };
 
   const { data: bookingsResponse, isLoading } = useQuery<YClientsApiResponse<BookingRecord[]>>({
     queryKey: ['/api/bookings', startDate, endDate, selectedCompanyId],
@@ -960,7 +981,13 @@ export default function Confirmations() {
                         key={template.id}
                         size="sm"
                         variant="outline"
-                        onClick={() => setSmsMessage(template.content)}
+                        onClick={() => {
+                          if (smsBooking) {
+                            setSmsMessage(substituteMacros(template.content, smsBooking));
+                          } else {
+                            setSmsMessage(template.content);
+                          }
+                        }}
                         data-testid={`button-template-${template.id}`}
                       >
                         {template.name}

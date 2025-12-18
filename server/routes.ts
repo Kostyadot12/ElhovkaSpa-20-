@@ -6,6 +6,48 @@ import { storage } from "./storage";
 import { BookingFilters } from "@shared/schema";
 
 /**
+ * Подставляет макросы в текст шаблона SMS
+ * Все макросы заменяются: если данных нет, используются fallback значения
+ */
+function substituteSmsMarcos(
+  template: string,
+  data: {
+    clientName?: string;
+    visitDate?: Date;
+    serviceTitle?: string;
+    branchName?: string;
+    branchAddress?: string;
+    branchPhone?: string;
+    branchCity?: string;
+  }
+): string {
+  let result = template;
+  
+  // Always replace all macros to avoid sending raw tokens
+  result = result.replace(/{client_name}/g, data.clientName || 'Клиент');
+  
+  if (data.visitDate) {
+    const months = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 
+                    'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'];
+    const formattedDate = `${data.visitDate.getDate()} ${months[data.visitDate.getMonth()]}`;
+    const formattedTime = `${String(data.visitDate.getHours()).padStart(2, '0')}:${String(data.visitDate.getMinutes()).padStart(2, '0')}`;
+    result = result.replace(/{visit_date}/g, formattedDate);
+    result = result.replace(/{visit_time}/g, formattedTime);
+  } else {
+    result = result.replace(/{visit_date}/g, '');
+    result = result.replace(/{visit_time}/g, '');
+  }
+  
+  result = result.replace(/{service_title}/g, data.serviceTitle || 'услуга');
+  result = result.replace(/{branch_name}/g, data.branchName || 'Клиника');
+  result = result.replace(/{branch_address}/g, data.branchAddress || '');
+  result = result.replace(/{branch_phone}/g, data.branchPhone || '');
+  result = result.replace(/{branch_city}/g, data.branchCity || '');
+  
+  return result;
+}
+
+/**
  * Извлекает короткое название филиала из полного названия
  * Примеры:
  * "Миссис Лазер (Петровка) метро Трубная" → "Петровка"
@@ -1777,6 +1819,80 @@ export async function registerRoutes(app: Express): Promise<Server> {
                 if (actionSuccess) {
                   await storage.markActionHandled(pendingAction.id, action);
                   console.log(`[Auto-Action] Action "${action}" completed for SMS ${pendingAction.id}`);
+                  
+                  // Send auto-reply SMS if configured for this branch and action
+                  try {
+                    const autoReply = await storage.getSmsAutoReplyByCompanyAndAction(pendingAction.companyId, action);
+                    if (autoReply && autoReply.templateId) {
+                      const template = await storage.getSmsTemplateById(autoReply.templateId);
+                      if (template && template.isActive) {
+                        console.log(`[Auto-Reply] Found template "${template.name}" for action "${action}" on company ${pendingAction.companyId}`);
+                        
+                        // Get booking and company data for macro substitution
+                        const booking = await storage.getBooking(pendingAction.bookingId);
+                        const company = await storage.getCompanyById(pendingAction.companyId);
+                        
+                        // Substitute macros in template
+                        // Extract data from booking's fullData JSON
+                        const fullData = booking?.fullData as any;
+                        const macroData = {
+                          clientName: fullData?.client?.name || fullData?.clients?.[0]?.name || pendingAction.clientName || undefined,
+                          visitDate: booking?.datetime ? new Date(booking.datetime * 1000) : undefined,
+                          serviceTitle: fullData?.services?.[0]?.title,
+                          branchName: company?.shortTitle || company?.publicTitle || company?.title,
+                          branchAddress: company?.address || undefined,
+                          branchPhone: company?.phone || undefined,
+                          branchCity: company?.city,
+                        };
+                        
+                        const replyMessage = substituteSmsMarcos(template.content, macroData);
+                        console.log(`[Auto-Reply] Sending: "${replyMessage.substring(0, 50)}..."`);
+                        
+                        // Send via TextBee API
+                        const apiKey = process.env.TEXTBEE_API_KEY;
+                        const deviceId = process.env.TEXTBEE_DEVICE_ID;
+                        
+                        if (apiKey && deviceId) {
+                          const textbeeUrl = `https://api.textbee.dev/api/v1/gateway/devices/${deviceId}/send-sms`;
+                          const textbeeResponse = await fetch(textbeeUrl, {
+                            method: 'POST',
+                            headers: {
+                              'Content-Type': 'application/json',
+                              'x-api-key': apiKey,
+                            },
+                            body: JSON.stringify({
+                              recipients: [normalizedPhone.startsWith('+') ? normalizedPhone : `+${normalizedPhone}`],
+                              message: replyMessage,
+                            }),
+                          });
+                          
+                          if (textbeeResponse.ok) {
+                            const textbeeResult = await textbeeResponse.json();
+                            // Save auto-reply message to history
+                            await storage.createSmsMessage({
+                              phone: normalizedPhone,
+                              message: replyMessage,
+                              direction: 'outgoing',
+                              status: 'sent',
+                              clientName: pendingAction.clientName || null,
+                              clientId: pendingAction.clientId || null,
+                              bookingId: pendingAction.bookingId,
+                              companyId: pendingAction.companyId,
+                              textbeeMessageId: textbeeResult.data?.messageId || null,
+                            });
+                            console.log(`[Auto-Reply] Sent successfully to ${normalizedPhone}`);
+                          } else {
+                            console.error(`[Auto-Reply] Failed to send:`, await textbeeResponse.text());
+                          }
+                        } else {
+                          console.log(`[Auto-Reply] TextBee not configured, skipping auto-reply`);
+                        }
+                      }
+                    }
+                  } catch (autoReplyError: any) {
+                    console.error(`[Auto-Reply] Error sending auto-reply:`, autoReplyError.message);
+                    // Don't fail the main action if auto-reply fails
+                  }
                 }
               } catch (actionError: any) {
                 console.error(`[Auto-Action] Failed to execute action "${action}":`, actionError.message);
