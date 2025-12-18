@@ -510,3 +510,22 @@ export type SmsActionType = 'confirm' | 'cancel' | 'callback';
 export interface SmsActionMapping {
   [digit: string]: SmsActionType;
 }
+
+// SMS Auto-Reply Templates (branch-specific responses)
+export const smsAutoReplyTemplates = pgTable("sms_auto_reply_templates", {
+  id: serial("id").primaryKey(),
+  companyId: integer("company_id").notNull(), // Branch/company ID
+  action: text("action").notNull(), // 'confirm' | 'cancel' | 'callback'
+  templateId: integer("template_id"), // Reference to sms_templates
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+export const insertSmsAutoReplyTemplateSchema = createInsertSchema(smsAutoReplyTemplates).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+});
+
+export type InsertSmsAutoReplyTemplate = z.infer<typeof insertSmsAutoReplyTemplateSchema>;
+export type SmsAutoReplyTemplate = typeof smsAutoReplyTemplates.$inferSelect;

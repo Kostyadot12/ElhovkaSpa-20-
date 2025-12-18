@@ -10,6 +10,7 @@ import { AppSidebar } from "@/components/app-sidebar";
 import Confirmations from "@/pages/confirmations";
 import Successful from "@/pages/successful";
 import SmsMonitoring from "@/pages/sms-monitoring";
+import SmsSettings from "@/pages/sms-settings";
 import NotFound from "@/pages/not-found";
 
 function Router() {
@@ -18,6 +19,7 @@ function Router() {
       <Route path="/" component={Confirmations} />
       <Route path="/successful" component={Successful} />
       <Route path="/sms-monitoring" component={SmsMonitoring} />
+      <Route path="/sms-settings" component={SmsSettings} />
       <Route component={NotFound} />
     </Switch>
   );

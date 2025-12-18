@@ -1155,6 +1155,38 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  // ============ SMS Auto-Reply Templates API ============
+  
+  // Get all auto-reply templates
+  app.get("/api/sms/auto-replies", async (req, res) => {
+    try {
+      const templates = await storage.getSmsAutoReplyTemplates();
+      res.json({ success: true, data: templates });
+    } catch (error: any) {
+      console.error("Error getting auto-reply templates:", error);
+      res.status(500).json({ success: false, message: error.message });
+    }
+  });
+
+  // Create/Update auto-reply template
+  app.post("/api/sms/auto-replies", async (req, res) => {
+    try {
+      const { companyId, action, templateId } = req.body;
+      if (!companyId || !action) {
+        return res.status(400).json({ success: false, message: "companyId and action are required" });
+      }
+      const template = await storage.upsertSmsAutoReplyTemplate({ 
+        companyId, 
+        action, 
+        templateId: templateId || null 
+      });
+      res.json({ success: true, data: template });
+    } catch (error: any) {
+      console.error("Error saving auto-reply template:", error);
+      res.status(500).json({ success: false, message: error.message });
+    }
+  });
+
   // ============ SMS Messages API ============
   
   // Get SMS messages (optionally filtered by phone)

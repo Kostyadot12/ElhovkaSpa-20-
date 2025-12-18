@@ -19,6 +19,8 @@ import {
   type InsertSmsMessage,
   type LocalConfirmation,
   type InsertLocalConfirmation,
+  type SmsAutoReplyTemplate,
+  type InsertSmsAutoReplyTemplate,
   bookings,
   goodsTransactions,
   sales,
@@ -26,7 +28,8 @@ import {
   users,
   smsTemplates,
   smsMessages,
-  localConfirmations
+  localConfirmations,
+  smsAutoReplyTemplates
 } from "@shared/schema";
 
 // Configure WebSocket for Neon
@@ -106,6 +109,11 @@ export interface IStorage {
   createLocalConfirmation(data: InsertLocalConfirmation): Promise<LocalConfirmation>;
   deleteLocalConfirmation(bookingId: number): Promise<void>;
   getConfirmedBookingIds(filters?: { startDate?: Date; endDate?: Date; companyId?: number }): Promise<number[]>;
+  
+  // SMS Auto-Reply Template methods
+  getSmsAutoReplyTemplates(): Promise<SmsAutoReplyTemplate[]>;
+  getSmsAutoReplyByCompanyAndAction(companyId: number, action: string): Promise<SmsAutoReplyTemplate | undefined>;
+  upsertSmsAutoReplyTemplate(data: InsertSmsAutoReplyTemplate): Promise<SmsAutoReplyTemplate>;
 }
 
 // Helper function to convert datetime to unix timestamp
@@ -826,6 +834,38 @@ export class DbStorage implements IStorage {
     }
     
     return result.map(r => r.bookingId);
+  }
+
+  // SMS Auto-Reply Template methods
+  async getSmsAutoReplyTemplates(): Promise<SmsAutoReplyTemplate[]> {
+    return db.select().from(smsAutoReplyTemplates);
+  }
+
+  async getSmsAutoReplyByCompanyAndAction(companyId: number, action: string): Promise<SmsAutoReplyTemplate | undefined> {
+    const result = await db.select()
+      .from(smsAutoReplyTemplates)
+      .where(and(
+        eq(smsAutoReplyTemplates.companyId, companyId),
+        eq(smsAutoReplyTemplates.action, action)
+      ));
+    return result[0];
+  }
+
+  async upsertSmsAutoReplyTemplate(data: InsertSmsAutoReplyTemplate): Promise<SmsAutoReplyTemplate> {
+    const existing = await this.getSmsAutoReplyByCompanyAndAction(data.companyId, data.action);
+    
+    if (existing) {
+      const result = await db.update(smsAutoReplyTemplates)
+        .set({ templateId: data.templateId, updatedAt: new Date() })
+        .where(eq(smsAutoReplyTemplates.id, existing.id))
+        .returning();
+      return result[0];
+    } else {
+      const result = await db.insert(smsAutoReplyTemplates)
+        .values(data)
+        .returning();
+      return result[0];
+    }
   }
 }
 
