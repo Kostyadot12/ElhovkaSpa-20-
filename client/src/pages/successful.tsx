@@ -50,7 +50,7 @@ function formatDateForAPI(date: Date): string {
 }
 
 export default function Successful() {
-  const todayPreset = DATE_PRESETS.find((p) => p.id === "today");
+  const todayPreset = DATE_PRESETS.find((p) => p.value === "today");
   const [dateRange, setDateRange] = useState<DateRange>(
     todayPreset?.getRange() || { from: new Date(), to: new Date() }
   );

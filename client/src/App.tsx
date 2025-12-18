@@ -9,6 +9,8 @@ import { ThemeToggle } from "@/components/theme-toggle";
 import { AppSidebar } from "@/components/app-sidebar";
 import Confirmations from "@/pages/confirmations";
 import Successful from "@/pages/successful";
+import Transfers from "@/pages/transfers";
+import Cancellations from "@/pages/cancellations";
 import SmsMonitoring from "@/pages/sms-monitoring";
 import SmsSettings from "@/pages/sms-settings";
 import NotFound from "@/pages/not-found";
@@ -18,6 +20,8 @@ function Router() {
     <Switch>
       <Route path="/" component={Confirmations} />
       <Route path="/successful" component={Successful} />
+      <Route path="/transfers" component={Transfers} />
+      <Route path="/cancellations" component={Cancellations} />
       <Route path="/sms-monitoring" component={SmsMonitoring} />
       <Route path="/sms-settings" component={SmsSettings} />
       <Route component={NotFound} />

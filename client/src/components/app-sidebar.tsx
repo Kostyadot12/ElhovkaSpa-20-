@@ -1,4 +1,4 @@
-import { Calendar, Settings, CheckCircle2, MessageSquare, ThumbsUp, FileText } from "lucide-react";
+import { Calendar, Settings, CheckCircle2, MessageSquare, ThumbsUp, FileText, ArrowRightLeft, Ban } from "lucide-react";
 import {
   Sidebar,
   SidebarContent,
@@ -23,6 +23,16 @@ const menuItems = [
     title: "Успешно",
     url: "/successful",
     icon: ThumbsUp,
+  },
+  {
+    title: "Переносы",
+    url: "/transfers",
+    icon: ArrowRightLeft,
+  },
+  {
+    title: "Отмены",
+    url: "/cancellations",
+    icon: Ban,
   },
   {
     title: "Мониторинг SMS",
