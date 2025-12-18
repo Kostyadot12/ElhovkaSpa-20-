@@ -126,6 +126,7 @@ export default function Confirmations() {
       }
       return response.json();
     },
+    refetchInterval: 10000, // Auto-refresh every 10 seconds
   });
 
   const bookings = bookingsResponse?.data || [];
@@ -133,6 +134,7 @@ export default function Confirmations() {
   // Fetch confirmed booking IDs
   const { data: confirmedIdsResponse } = useQuery<{ success: boolean; data: number[] }>({
     queryKey: ['/api/confirmations/booking-ids'],
+    refetchInterval: 10000, // Auto-refresh every 10 seconds
   });
   const confirmedBookingIds = new Set(confirmedIdsResponse?.data || []);
 
@@ -142,19 +144,25 @@ export default function Confirmations() {
   });
   const templates = templatesResponse?.data || [];
 
-  // Get waiting bookings IDs for SMS status query
+  // Get waiting bookings IDs for SMS status query (stabilized for queryKey)
   const waitingBookingIds = useMemo(() => {
     return bookings
       .filter(b => getBookingStatus(b) === 'waiting')
       .map(b => b.id);
   }, [bookings]);
+  
+  // Stabilize queryKey with sorted comma-joined string to prevent unnecessary refetches
+  const waitingIdsKey = useMemo(() => 
+    [...waitingBookingIds].sort((a, b) => a - b).join(','), 
+    [waitingBookingIds]
+  );
 
   // SMS status for bookings
   const { data: smsStatusResponse } = useQuery<{ 
     success: boolean; 
     data: Record<number, { sentAt: string; status: string }> 
   }>({
-    queryKey: ['/api/sms/booking-status', waitingBookingIds],
+    queryKey: ['/api/sms/booking-status', waitingIdsKey],
     queryFn: async () => {
       if (waitingBookingIds.length === 0) {
         return { success: true, data: {} };
@@ -164,6 +172,7 @@ export default function Confirmations() {
     },
     enabled: waitingBookingIds.length > 0,
     staleTime: 1000 * 30, // 30 seconds
+    refetchInterval: 10000, // Auto-refresh every 10 seconds
   });
   const smsStatusMap = smsStatusResponse?.data || {};
 
