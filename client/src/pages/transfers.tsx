@@ -1,4 +1,4 @@
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { format } from "date-fns";
 import { ru } from "date-fns/locale";
@@ -14,6 +14,7 @@ import { DateRangeSelector } from "@/components/date-range-selector";
 import { DateRange, DatePreset, DATE_PRESETS } from "@/lib/date-utils";
 import { BookingRecord, YClientsApiResponse, Company } from "@shared/schema";
 import { useToast } from "@/hooks/use-toast";
+import { useNotificationsContext } from "@/hooks/use-notifications";
 import { queryClient, apiRequest } from "@/lib/queryClient";
 
 function formatBookingTime(timestamp: number): string {
@@ -52,6 +53,11 @@ export default function Transfers() {
   const [selectedCompanyId, setSelectedCompanyId] = useState<string>("all");
   const [isRefreshing, setIsRefreshing] = useState(false);
   const { toast } = useToast();
+  const { markTransfersSeen } = useNotificationsContext();
+
+  useEffect(() => {
+    markTransfersSeen();
+  }, [markTransfersSeen]);
 
   const { startDate, endDate } = getDateRangeTimestamps(dateRange);
 

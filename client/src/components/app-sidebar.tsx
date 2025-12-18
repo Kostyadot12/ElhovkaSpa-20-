@@ -11,7 +11,9 @@ import {
   SidebarHeader,
   SidebarFooter,
 } from "@/components/ui/sidebar";
+import { Badge } from "@/components/ui/badge";
 import { Link, useLocation } from "wouter";
+import { useNotificationsContext } from "@/hooks/use-notifications";
 
 const menuItems = [
   {
@@ -48,6 +50,13 @@ const menuItems = [
 
 export function AppSidebar() {
   const [location] = useLocation();
+  const { newCancellationsCount, newTransfersCount } = useNotificationsContext();
+
+  const getBadgeCount = (url: string) => {
+    if (url === "/transfers") return newTransfersCount;
+    if (url === "/cancellations") return newCancellationsCount;
+    return 0;
+  };
 
   return (
     <Sidebar>
@@ -67,20 +76,32 @@ export function AppSidebar() {
           <SidebarGroupLabel>Навигация</SidebarGroupLabel>
           <SidebarGroupContent>
             <SidebarMenu>
-              {menuItems.map((item) => (
-                <SidebarMenuItem key={item.title}>
-                  <SidebarMenuButton
-                    asChild
-                    isActive={location === item.url}
-                    data-testid={`link-${item.title.toLowerCase().replace(/\s+/g, '-')}`}
-                  >
-                    <Link href={item.url}>
-                      <item.icon className="h-4 w-4" />
-                      <span>{item.title}</span>
-                    </Link>
-                  </SidebarMenuButton>
-                </SidebarMenuItem>
-              ))}
+              {menuItems.map((item) => {
+                const badgeCount = getBadgeCount(item.url);
+                return (
+                  <SidebarMenuItem key={item.title}>
+                    <SidebarMenuButton
+                      asChild
+                      isActive={location === item.url}
+                      data-testid={`link-${item.title.toLowerCase().replace(/\s+/g, '-')}`}
+                    >
+                      <Link href={item.url}>
+                        <item.icon className="h-4 w-4" />
+                        <span className="flex-1">{item.title}</span>
+                        {badgeCount > 0 && (
+                          <Badge 
+                            variant="destructive" 
+                            className="ml-auto h-5 min-w-5 px-1.5 text-xs"
+                            data-testid={`badge-${item.url.slice(1)}-count`}
+                          >
+                            {badgeCount}
+                          </Badge>
+                        )}
+                      </Link>
+                    </SidebarMenuButton>
+                  </SidebarMenuItem>
+                );
+              })}
             </SidebarMenu>
           </SidebarGroupContent>
         </SidebarGroup>
