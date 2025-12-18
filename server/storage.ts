@@ -101,8 +101,9 @@ export interface IStorage {
   updateSmsMessageStatus(id: number, status: string): Promise<void>;
   getSmsChatsByPhone(): Promise<{ phone: string; clientName: string | null; lastMessage: string; lastMessageAt: Date; unreadCount: number }[]>;
   findPendingActionByPhone(phone: string): Promise<SmsMessage | null>;
-  markActionHandled(id: number, action: string): Promise<void>;
+  markActionHandled(id: number, action: string, clientResponse?: string): Promise<void>;
   getLastSmsForBookings(bookingIds: number[]): Promise<Map<number, { sentAt: Date; status: string }>>;
+  getBookingClientResponses(bookingIds: number[]): Promise<Map<number, string>>;
   
   // Local Confirmation methods
   getLocalConfirmations(filters?: { startDate?: Date; endDate?: Date; companyId?: number }): Promise<LocalConfirmation[]>;
@@ -735,14 +736,38 @@ export class DbStorage implements IStorage {
     return result[0] || null;
   }
 
-  async markActionHandled(id: number, action: string): Promise<void> {
+  async markActionHandled(id: number, action: string, clientResponse?: string): Promise<void> {
     await db.update(smsMessages)
       .set({ 
         handledAction: action, 
         handledAt: new Date(),
-        isActionPending: false 
+        isActionPending: false,
+        clientResponse: clientResponse || action,
       })
       .where(eq(smsMessages.id, id));
+  }
+  
+  async getBookingClientResponses(bookingIds: number[]): Promise<Map<number, string>> {
+    const result = new Map<number, string>();
+    if (bookingIds.length === 0) return result;
+    
+    // Get client responses for bookings from handled SMS
+    const messages = await db.select().from(smsMessages)
+      .where(and(
+        sql`${smsMessages.bookingId} IN (${sql.join(bookingIds.map(id => sql`${id}`), sql`, `)})`,
+        eq(smsMessages.direction, 'outgoing'),
+        sql`${smsMessages.clientResponse} IS NOT NULL`
+      ))
+      .orderBy(desc(smsMessages.handledAt));
+    
+    // Take the most recent response for each booking
+    for (const msg of messages) {
+      if (msg.bookingId && msg.clientResponse && !result.has(msg.bookingId)) {
+        result.set(msg.bookingId, msg.clientResponse);
+      }
+    }
+    
+    return result;
   }
 
   async getLastSmsForBookings(bookingIds: number[]): Promise<Map<number, { sentAt: Date; status: string }>> {

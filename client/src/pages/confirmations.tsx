@@ -2,7 +2,7 @@ import { useState, useEffect, useMemo } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { format, formatDistanceToNow } from "date-fns";
 import { ru } from "date-fns/locale";
-import { Phone, User, MapPin, Clock, Calendar, CheckCircle2, XCircle, AlertCircle, Download, RefreshCw, MessageSquare, Send, Plus, X, ThumbsUp, Users } from "lucide-react";
+import { Phone, User, MapPin, Clock, Calendar, CheckCircle2, XCircle, AlertCircle, Download, RefreshCw, MessageSquare, Send, Plus, X, ThumbsUp, Users, ArrowRightLeft, Ban } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -199,6 +199,32 @@ export default function Confirmations() {
     refetchInterval: 10000, // Auto-refresh every 10 seconds
   });
   const smsStatusMap = smsStatusResponse?.data || {};
+
+  // All booking IDs for client responses query
+  const allBookingIds = useMemo(() => bookings.map(b => b.id), [bookings]);
+  const allBookingIdsKey = useMemo(() => 
+    [...allBookingIds].sort((a, b) => a - b).join(','), 
+    [allBookingIds]
+  );
+
+  // Get client responses (transfer/cancel from SMS)
+  const { data: clientResponsesResponse } = useQuery<{ 
+    success: boolean; 
+    data: Record<number, string> 
+  }>({
+    queryKey: ['/api/confirmations/client-responses', allBookingIdsKey],
+    queryFn: async () => {
+      if (allBookingIds.length === 0) {
+        return { success: true, data: {} };
+      }
+      const response = await apiRequest('POST', '/api/confirmations/client-responses', { bookingIds: allBookingIds });
+      return response.json();
+    },
+    enabled: allBookingIds.length > 0,
+    staleTime: 1000 * 10,
+    refetchInterval: 10000,
+  });
+  const clientResponsesMap = clientResponsesResponse?.data || {};
 
   // Cooldown period for SMS resend (2 hours in ms)
   const SMS_COOLDOWN_MS = 2 * 60 * 60 * 1000;
@@ -532,14 +558,47 @@ export default function Confirmations() {
     setSelectedPreset(preset || "custom");
   };
 
-  // Filter out locally confirmed bookings - only show waiting ones
+  // Filter bookings by client response status
+  // Waiting: status === 'waiting', no client response, not locally confirmed
   const waitingBookings = bookings.filter(b => {
     const status = getStatus(b);
-    // Show only waiting bookings that are not locally confirmed
-    return status === 'waiting' && !confirmedBookingIds.has(b.id);
+    const clientResponse = clientResponsesMap[b.id];
+    // Show only waiting bookings without any client response and not locally confirmed
+    return status === 'waiting' && !clientResponse && !confirmedBookingIds.has(b.id);
+  });
+
+  // Confirmed via SMS (clientResponse === 'confirm') or locally confirmed
+  const confirmedViaResponseBookings = bookings.filter(b => {
+    const status = getStatus(b);
+    const clientResponse = clientResponsesMap[b.id];
+    return (status === 'waiting' && (clientResponse === 'confirm' || confirmedBookingIds.has(b.id)));
+  });
+
+  // Transfer requests (clientResponse === 'transfer')
+  const transferBookings = bookings.filter(b => {
+    const clientResponse = clientResponsesMap[b.id];
+    return clientResponse === 'transfer';
+  });
+
+  // Cancel requests (clientResponse === 'cancel')
+  const cancelBookings = bookings.filter(b => {
+    const clientResponse = clientResponsesMap[b.id];
+    return clientResponse === 'cancel';
   });
 
   const sortedBookings = [...waitingBookings].sort((a, b) => {
+    return a.datetime - b.datetime;
+  });
+
+  const sortedConfirmedBookings = [...confirmedViaResponseBookings].sort((a, b) => {
+    return a.datetime - b.datetime;
+  });
+
+  const sortedTransferBookings = [...transferBookings].sort((a, b) => {
+    return a.datetime - b.datetime;
+  });
+
+  const sortedCancelBookings = [...cancelBookings].sort((a, b) => {
     return a.datetime - b.datetime;
   });
 
@@ -583,8 +642,8 @@ export default function Confirmations() {
 
     const actionMappings = bulkEnableAutoActions ? {
       "1": "confirm",
-      "2": "cancel", 
-      "3": "callback"
+      "2": "transfer", 
+      "3": "cancel"
     } : undefined;
 
     sendBulkSmsMutation.mutate({

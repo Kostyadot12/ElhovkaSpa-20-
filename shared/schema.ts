@@ -488,9 +488,10 @@ export const smsMessages = pgTable("sms_messages", {
   direction: text("direction").notNull(), // 'outgoing' | 'incoming'
   status: text("status").default("pending"), // 'pending' | 'sent' | 'delivered' | 'failed'
   textbeeMessageId: text("textbee_message_id"), // ID from TextBee API
-  actionMappings: text("action_mappings"), // JSON: {"1": "confirm", "2": "cancel", "3": "callback"}
+  actionMappings: text("action_mappings"), // JSON: {"1": "confirm", "2": "transfer", "3": "cancel"}
   isActionPending: boolean("is_action_pending").default(false), // Waiting for client response
   handledAction: text("handled_action"), // Action that was executed
+  clientResponse: text("client_response"), // Client's response type: 'confirm' | 'transfer' | 'cancel'
   handledAt: timestamp("handled_at"), // When action was executed
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
@@ -505,7 +506,10 @@ export type InsertSmsMessage = z.infer<typeof insertSmsMessageSchema>;
 export type SmsMessage = typeof smsMessages.$inferSelect;
 
 // Action types for SMS responses
-export type SmsActionType = 'confirm' | 'cancel' | 'callback';
+// confirm = подтверждение (меняет запись в YClients)
+// transfer = перенос (только маркировка, запись НЕ меняется)
+// cancel = отмена клиентом (только маркировка, запись НЕ меняется)
+export type SmsActionType = 'confirm' | 'transfer' | 'cancel';
 
 export interface SmsActionMapping {
   [digit: string]: SmsActionType;
@@ -515,7 +519,7 @@ export interface SmsActionMapping {
 export const smsAutoReplyTemplates = pgTable("sms_auto_reply_templates", {
   id: serial("id").primaryKey(),
   companyId: integer("company_id").notNull(), // Branch/company ID
-  action: text("action").notNull(), // 'confirm' | 'cancel' | 'callback'
+  action: text("action").notNull(), // 'confirm' | 'transfer' | 'cancel'
   templateId: integer("template_id"), // Reference to sms_templates
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),

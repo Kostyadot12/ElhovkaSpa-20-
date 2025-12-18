@@ -1793,6 +1793,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
               
               try {
                 // Execute action based on mapping using yclientsService
+                // confirm = подтверждение (меняет запись в YClients)
+                // transfer = перенос (только маркировка, запись НЕ меняется)
+                // cancel = отмена клиентом (только маркировка, запись НЕ меняется)
                 if (action === 'confirm') {
                   // Confirm booking via YClients API
                   await yclientsService.updateRecordAttendance(
@@ -1802,24 +1805,19 @@ export async function registerRoutes(app: Express): Promise<Server> {
                   );
                   console.log(`[Auto-Action] Booking ${pendingAction.bookingId} confirmed via SMS`);
                   actionSuccess = true;
-                } else if (action === 'cancel') {
-                  // Cancel booking via YClients API (set to no-show)
-                  await yclientsService.updateRecordAttendance(
-                    pendingAction.bookingId,
-                    pendingAction.companyId,
-                    -1 // attendance: -1 = no-show/cancelled
-                  );
-                  console.log(`[Auto-Action] Booking ${pendingAction.bookingId} cancelled via SMS`);
+                } else if (action === 'transfer') {
+                  // Just mark as transfer requested - NO API call, just visual marker
+                  console.log(`[Auto-Action] Transfer requested for booking ${pendingAction.bookingId}`);
                   actionSuccess = true;
-                } else if (action === 'callback') {
-                  // Just mark as callback requested - no API call needed
-                  console.log(`[Auto-Action] Callback requested for booking ${pendingAction.bookingId}`);
+                } else if (action === 'cancel') {
+                  // Just mark as cancel requested by client - NO API call, just visual marker
+                  console.log(`[Auto-Action] Cancel requested by client for booking ${pendingAction.bookingId}`);
                   actionSuccess = true;
                 }
                 
                 // Only mark action as handled if it succeeded
                 if (actionSuccess) {
-                  await storage.markActionHandled(pendingAction.id, action);
+                  await storage.markActionHandled(pendingAction.id, action, action);
                   console.log(`[Auto-Action] Action "${action}" completed for SMS ${pendingAction.id}`);
                   
                   // Send auto-reply SMS if configured for this branch and action
@@ -1961,6 +1959,28 @@ export async function registerRoutes(app: Express): Promise<Server> {
       
       const bookingIds = await storage.getConfirmedBookingIds(filters);
       res.json({ success: true, data: bookingIds });
+    } catch (error: any) {
+      res.status(500).json({ success: false, message: error.message });
+    }
+  });
+
+  // Get client responses for bookings (transfer/cancel from SMS)
+  app.post("/api/confirmations/client-responses", async (req, res) => {
+    try {
+      const { bookingIds } = req.body;
+      
+      if (!bookingIds || !Array.isArray(bookingIds)) {
+        return res.status(400).json({ success: false, message: "bookingIds array is required" });
+      }
+      
+      const responses = await storage.getBookingClientResponses(bookingIds);
+      // Convert Map to object for JSON
+      const data: Record<number, string> = {};
+      responses.forEach((value, key) => {
+        data[key] = value;
+      });
+      
+      res.json({ success: true, data });
     } catch (error: any) {
       res.status(500).json({ success: false, message: error.message });
     }
