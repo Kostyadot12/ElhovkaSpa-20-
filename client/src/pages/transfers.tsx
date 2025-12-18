@@ -1,8 +1,8 @@
 import { useState, useMemo } from "react";
-import { useQuery, useMutation } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { format } from "date-fns";
 import { ru } from "date-fns/locale";
-import { Phone, User, MapPin, Clock, Calendar, ArrowRightLeft, Download, RefreshCw, MessageSquare } from "lucide-react";
+import { Phone, User, MapPin, Clock, Calendar, ArrowRightLeft, RefreshCw, MessageSquare } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -10,7 +10,6 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Separator } from "@/components/ui/separator";
-import { Progress } from "@/components/ui/progress";
 import { DateRangeSelector } from "@/components/date-range-selector";
 import { DateRange, DatePreset, DATE_PRESETS } from "@/lib/date-utils";
 import { BookingRecord, YClientsApiResponse, Company } from "@shared/schema";
@@ -42,30 +41,16 @@ function getDateRangeTimestamps(range: DateRange): { startDate: string; endDate:
   };
 }
 
-function formatDateForAPI(date: Date): string {
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, "0");
-  const day = String(date.getDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
-}
-
 export default function Transfers() {
-  const todayPreset = DATE_PRESETS.find((p) => p.value === "today");
+  const tomorrowPreset = DATE_PRESETS.find((p) => p.value === "tomorrow");
   const [dateRange, setDateRange] = useState<DateRange>(
-    todayPreset?.getRange() || { from: new Date(), to: new Date() }
+    tomorrowPreset?.getRange() || { from: new Date(), to: new Date() }
   );
-  const [selectedPreset, setSelectedPreset] = useState<DatePreset>("today");
+  const [selectedPreset, setSelectedPreset] = useState<DatePreset>("tomorrow");
+  const [showAllDates, setShowAllDates] = useState<boolean>(false);
   const [selectedBooking, setSelectedBooking] = useState<BookingRecord | null>(null);
   const [selectedCompanyId, setSelectedCompanyId] = useState<string>("all");
-  const [loadProgress, setLoadProgress] = useState<{
-    loaded: number;
-    total: number;
-    percentage: number;
-    currentBranch?: string;
-    branchIndex?: number;
-    totalBranches?: number;
-    overallLoaded?: number;
-  } | null>(null);
+  const [isRefreshing, setIsRefreshing] = useState(false);
   const { toast } = useToast();
 
   const { startDate, endDate } = getDateRangeTimestamps(dateRange);
@@ -82,16 +67,19 @@ export default function Transfers() {
     companies.map((c) => [c.id, c.shortTitle || c.publicTitle || c.title])
   );
 
-  const { data: bookingsResponse, isLoading } = useQuery<
+  const { data: bookingsResponse, isLoading, refetch } = useQuery<
     YClientsApiResponse<BookingRecord[]>
   >({
-    queryKey: ["/api/bookings", startDate, endDate, selectedCompanyId],
+    queryKey: ["/api/bookings", showAllDates ? "all" : startDate, showAllDates ? "all" : endDate, selectedCompanyId],
     queryFn: async () => {
       const queryParams = new URLSearchParams({
-        start_date: startDate,
-        end_date: endDate,
-        count: "1000",
+        count: "5000",
       });
+
+      if (!showAllDates) {
+        queryParams.append("start_date", startDate);
+        queryParams.append("end_date", endDate);
+      }
 
       if (selectedCompanyId !== "all") {
         queryParams.append("company_id", selectedCompanyId);
@@ -136,108 +124,36 @@ export default function Transfers() {
     });
   }, [bookings, clientResponsesMap]);
 
-  const loadFromApiMutation = useMutation({
-    mutationFn: async () => {
-      const startDateFormatted = formatDateForAPI(dateRange.from);
-      const endDateFormatted = formatDateForAPI(dateRange.to);
-      
-      return new Promise((resolve, reject) => {
-        const isAllBranches = selectedCompanyId === "all";
-        const endpoint = isAllBranches 
-          ? '/api/bookings/load-range-all-branches' 
-          : '/api/bookings/load-range';
-        
-        const requestBody: { start_date: string; end_date: string; company_id?: string } = {
-          start_date: startDateFormatted,
-          end_date: endDateFormatted,
-        };
-        
-        if (!isAllBranches) {
-          requestBody.company_id = selectedCompanyId;
-        }
-        
-        fetch(endpoint, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(requestBody),
-        })
-          .then(response => {
-            const reader = response.body?.getReader();
-            const decoder = new TextDecoder();
-            
-            const processStream = async () => {
-              if (!reader) {
-                reject(new Error('No response body'));
-                return;
-              }
-              
-              let buffer = '';
-              
-              while (true) {
-                const { done, value } = await reader.read();
-                
-                if (done) break;
-                
-                buffer += decoder.decode(value, { stream: true });
-                const lines = buffer.split('\n');
-                buffer = lines.pop() || '';
-                
-                for (const line of lines) {
-                  if (line.startsWith('data: ')) {
-                    try {
-                      const data = JSON.parse(line.slice(6));
-                      
-                      if (data.type === 'progress') {
-                        setLoadProgress({
-                          loaded: data.loaded,
-                          total: data.total,
-                          percentage: data.percentage,
-                          currentBranch: data.currentBranch,
-                          branchIndex: data.branchIndex,
-                          totalBranches: data.totalBranches,
-                          overallLoaded: data.overallLoaded,
-                        });
-                      } else if (data.type === 'complete') {
-                        resolve(data);
-                      } else if (data.type === 'error') {
-                        reject(new Error(data.message));
-                      }
-                    } catch (e) {
-                    }
-                  }
-                }
-              }
-            };
-            
-            processStream().catch(reject);
-          })
-          .catch(reject);
-      });
-    },
-    onSuccess: (data: any) => {
-      queryClient.invalidateQueries({ queryKey: ['/api/bookings'] });
-      
-      const totalLoaded = data.totalLoaded || data.total || 0;
+  const handleRefresh = async () => {
+    setIsRefreshing(true);
+    try {
+      await queryClient.invalidateQueries({ queryKey: ['/api/bookings'] });
+      await queryClient.invalidateQueries({ queryKey: ['/api/confirmations/client-responses'] });
+      await refetch();
       toast({
-        title: "Загрузка завершена",
-        description: `Загружено ${totalLoaded} записей`,
+        title: "Обновлено",
+        description: "Данные обновлены",
       });
-    },
-    onError: (error: Error) => {
+    } catch (error: any) {
       toast({
-        title: "Ошибка загрузки",
+        title: "Ошибка обновления",
         description: error.message,
         variant: "destructive",
       });
-    },
-    onSettled: () => {
-      setLoadProgress(null);
-    },
-  });
+    } finally {
+      setIsRefreshing(false);
+    }
+  };
 
   const handleDateRangeChange = (range: DateRange, preset?: DatePreset) => {
+    setShowAllDates(false);
     setDateRange(range);
     setSelectedPreset(preset || "custom");
+  };
+
+  const handleShowAll = () => {
+    setShowAllDates(true);
+    setSelectedPreset("custom");
   };
 
   return (
@@ -250,11 +166,21 @@ export default function Transfers() {
       </div>
 
       <div className="flex flex-wrap items-center gap-4">
-        <DateRangeSelector
-          value={dateRange}
-          onChange={handleDateRangeChange}
-          selectedPreset={selectedPreset}
-        />
+        {!showAllDates && (
+          <DateRangeSelector
+            value={dateRange}
+            onChange={handleDateRangeChange}
+            selectedPreset={selectedPreset}
+          />
+        )}
+
+        <Button
+          variant={showAllDates ? "default" : "outline"}
+          onClick={handleShowAll}
+          data-testid="button-show-all"
+        >
+          Все переносы
+        </Button>
 
         <Select value={selectedCompanyId} onValueChange={setSelectedCompanyId}>
           <SelectTrigger className="w-[200px]" data-testid="select-company">
@@ -271,19 +197,20 @@ export default function Transfers() {
         </Select>
 
         <Button
-          onClick={() => loadFromApiMutation.mutate()}
-          disabled={loadFromApiMutation.isPending}
-          data-testid="button-load-from-api"
+          onClick={handleRefresh}
+          disabled={isRefreshing || isLoading}
+          variant="outline"
+          data-testid="button-refresh"
         >
-          {loadFromApiMutation.isPending ? (
+          {isRefreshing ? (
             <>
               <RefreshCw className="mr-2 h-4 w-4 animate-spin" />
-              Загрузка...
+              Обновление...
             </>
           ) : (
             <>
-              <Download className="mr-2 h-4 w-4" />
-              Загрузить с API
+              <RefreshCw className="mr-2 h-4 w-4" />
+              Обновить информацию
             </>
           )}
         </Button>
@@ -296,32 +223,6 @@ export default function Transfers() {
           Переносов: {transferBookings.length}
         </Badge>
       </div>
-
-      {loadProgress && (
-        <Card className="border-primary/20 bg-primary/5" data-testid="card-load-progress">
-          <CardContent className="p-4">
-            <div className="flex items-center justify-between mb-2">
-              <div className="flex items-center gap-2">
-                <RefreshCw className="h-4 w-4 animate-spin text-primary" />
-                <span className="font-medium" data-testid="text-load-status">
-                  {loadProgress.currentBranch 
-                    ? `${loadProgress.currentBranch} (${(loadProgress.branchIndex || 0) + 1}/${loadProgress.totalBranches})`
-                    : 'Загрузка данных...'}
-                </span>
-              </div>
-              <span className="text-sm text-muted-foreground">
-                {loadProgress.overallLoaded !== undefined 
-                  ? `Всего: ${loadProgress.overallLoaded}`
-                  : `${loadProgress.loaded} / ${loadProgress.total}`}
-              </span>
-            </div>
-            <Progress value={loadProgress.percentage} className="h-2" />
-            <p className="text-xs text-muted-foreground mt-2">
-              {loadProgress.percentage}% завершено
-            </p>
-          </CardContent>
-        </Card>
-      )}
 
       <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
         <Card className="border-orange-300 dark:border-orange-700" data-testid="card-stat-transfers">

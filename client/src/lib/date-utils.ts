@@ -7,6 +7,7 @@ export interface DateRange {
 }
 
 export type DatePreset = 
+  | "all"
   | "today"
   | "tomorrow"
   | "day-after-tomorrow"
