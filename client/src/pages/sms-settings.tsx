@@ -18,6 +18,7 @@ const AVAILABLE_MACROS = [
   { name: "{visit_date}", description: "Дата визита (20 декабря)" },
   { name: "{visit_time}", description: "Время визита (15:00)" },
   { name: "{service_title}", description: "Название услуги" },
+  { name: "{service_price}", description: "Стоимость услуги (1500 ₽)" },
   { name: "{branch_name}", description: "Название филиала" },
   { name: "{branch_address}", description: "Адрес филиала" },
   { name: "{branch_phone}", description: "Телефон филиала" },

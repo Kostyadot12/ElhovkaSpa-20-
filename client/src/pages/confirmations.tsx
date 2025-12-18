@@ -112,6 +112,8 @@ export default function Confirmations() {
     const clientName = booking.client?.name || booking.clients?.[0]?.name || "Клиент";
     const company = companyDataMap.get(booking.company_id);
     const serviceTitle = booking.services?.[0]?.title || "услуга";
+    const servicePrice = booking.services?.[0]?.cost || 0;
+    const formattedPrice = servicePrice > 0 ? `${servicePrice} ₽` : "";
     
     const visitDate = new Date(booking.datetime * 1000);
     const formattedDate = format(visitDate, "d MMMM", { locale: ru });
@@ -122,6 +124,7 @@ export default function Confirmations() {
       .replace(/{visit_date}/g, formattedDate)
       .replace(/{visit_time}/g, formattedTime)
       .replace(/{service_title}/g, serviceTitle)
+      .replace(/{service_price}/g, formattedPrice)
       .replace(/{branch_name}/g, company?.shortTitle || company?.publicTitle || company?.title || "Клиника")
       .replace(/{branch_address}/g, company?.address || "")
       .replace(/{branch_phone}/g, company?.phone || "")

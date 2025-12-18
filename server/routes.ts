@@ -15,6 +15,7 @@ function substituteSmsMarcos(
     clientName?: string;
     visitDate?: Date;
     serviceTitle?: string;
+    servicePrice?: number;
     branchName?: string;
     branchAddress?: string;
     branchPhone?: string;
@@ -39,6 +40,7 @@ function substituteSmsMarcos(
   }
   
   result = result.replace(/{service_title}/g, data.serviceTitle || 'услуга');
+  result = result.replace(/{service_price}/g, data.servicePrice && data.servicePrice > 0 ? `${data.servicePrice} ₽` : '');
   result = result.replace(/{branch_name}/g, data.branchName || 'Клиника');
   result = result.replace(/{branch_address}/g, data.branchAddress || '');
   result = result.replace(/{branch_phone}/g, data.branchPhone || '');
@@ -1839,10 +1841,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
                           clientName: fullData?.client?.name || fullData?.clients?.[0]?.name || pendingAction.clientName || undefined,
                           visitDate: booking?.datetime ? new Date(booking.datetime * 1000) : undefined,
                           serviceTitle: fullData?.services?.[0]?.title,
+                          servicePrice: fullData?.services?.[0]?.cost || undefined,
                           branchName: company?.shortTitle || company?.publicTitle || company?.title,
                           branchAddress: company?.address || undefined,
                           branchPhone: company?.phone || undefined,
-                          branchCity: company?.city,
+                          branchCity: company?.city || undefined,
                         };
                         
                         const replyMessage = substituteSmsMarcos(template.content, macroData);
