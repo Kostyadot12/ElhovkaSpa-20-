@@ -1259,6 +1259,28 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  // Get bookings by client phone number
+  app.get("/api/bookings/by-phone/:phone", async (req, res) => {
+    try {
+      const { phone } = req.params;
+      const limit = req.query.limit ? parseInt(req.query.limit as string) : 10;
+      
+      if (!phone) {
+        return res.status(400).json({ success: false, message: "Phone is required" });
+      }
+      
+      const bookings = await storage.getBookingsByPhone(phone, limit);
+      
+      // Transform to BookingRecord format
+      const records = bookings.map(b => b.fullData);
+      
+      res.json({ success: true, data: records });
+    } catch (error: any) {
+      console.error("Error getting bookings by phone:", error);
+      res.status(500).json({ success: false, message: error.message });
+    }
+  });
+
   // Get last SMS status for bookings
   app.post("/api/sms/booking-status", async (req, res) => {
     try {

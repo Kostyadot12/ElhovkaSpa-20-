@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
-import { MessageSquare, Webhook, Settings, Send, ArrowUpRight, ArrowDownLeft, Percent, MessageCircle, Phone, Copy, Check, Wifi, WifiOff, Plus, Trash2, RefreshCw, User, Download } from "lucide-react";
+import { MessageSquare, Webhook, Settings, Send, ArrowUpRight, ArrowDownLeft, Percent, MessageCircle, Phone, Copy, Check, Wifi, WifiOff, Plus, Trash2, RefreshCw, User, Download, Loader2, ExternalLink } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -14,7 +14,8 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "
 import { cn } from "@/lib/utils";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
-import { SmsTemplate, SmsMessage } from "@shared/schema";
+import { SmsTemplate, SmsMessage, BookingRecord } from "@shared/schema";
+import { BookingDetailDialog } from "@/components/booking-detail-dialog";
 
 interface ClientInfo {
   id: number;
@@ -59,6 +60,9 @@ export default function SmsMonitoring() {
   const [templateDialogOpen, setTemplateDialogOpen] = useState(false);
   const [newTemplateName, setNewTemplateName] = useState('');
   const [newTemplateContent, setNewTemplateContent] = useState('');
+  const [bookingDialogOpen, setBookingDialogOpen] = useState(false);
+  const [selectedBooking, setSelectedBooking] = useState<BookingRecord | null>(null);
+  const [loadingBookings, setLoadingBookings] = useState(false);
   const { toast } = useToast();
 
   const webhookUrl = `${window.location.origin}/api/sms/webhook`;
@@ -200,6 +204,34 @@ export default function SmsMonitoring() {
     navigator.clipboard.writeText(webhookUrl);
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
+  };
+
+  // Handle clicking on client header to view their booking
+  const handleClientClick = async (phone: string) => {
+    setLoadingBookings(true);
+    try {
+      const response = await fetch(`/api/bookings/by-phone/${encodeURIComponent(phone)}?limit=1`);
+      const result = await response.json();
+      
+      if (result.success && result.data && result.data.length > 0) {
+        setSelectedBooking(result.data[0] as BookingRecord);
+        setBookingDialogOpen(true);
+      } else {
+        toast({
+          title: "Записи не найдены",
+          description: "Для этого номера нет записей в системе",
+          variant: "destructive",
+        });
+      }
+    } catch (error) {
+      toast({
+        title: "Ошибка",
+        description: "Не удалось загрузить данные о записи",
+        variant: "destructive",
+      });
+    } finally {
+      setLoadingBookings(false);
+    }
   };
 
   // Calculate stats
@@ -389,19 +421,26 @@ export default function SmsMonitoring() {
               <div className="flex-1 flex flex-col">
                 {selectedConversation ? (
                   <>
-                    <div className="p-4 border-b flex items-center gap-3">
+                    <div 
+                      className="p-4 border-b flex items-center gap-3 cursor-pointer hover-elevate transition-colors"
+                      onClick={() => handleClientClick(selectedConversation.phone)}
+                      data-testid="client-header-clickable"
+                    >
                       <Avatar className="h-10 w-10">
                         <AvatarFallback className="bg-primary/10 text-primary">
-                          {selectedConversation.clientName 
+                          {loadingBookings ? (
+                            <Loader2 className="h-4 w-4 animate-spin" />
+                          ) : selectedConversation.clientName 
                             ? getInitials(selectedConversation.clientName) 
                             : <Phone className="h-4 w-4" />}
                         </AvatarFallback>
                       </Avatar>
-                      <div>
+                      <div className="flex-1">
                         {selectedConversation.clientName ? (
                           <>
-                            <h3 className="font-semibold" data-testid="selected-client-name">
+                            <h3 className="font-semibold flex items-center gap-2" data-testid="selected-client-name">
                               {selectedConversation.clientName}
+                              <ExternalLink className="h-3 w-3 text-muted-foreground" />
                             </h3>
                             <p className="text-xs text-muted-foreground font-mono">
                               {selectedConversation.phone}
@@ -409,7 +448,10 @@ export default function SmsMonitoring() {
                           </>
                         ) : (
                           <>
-                            <h3 className="font-semibold">{selectedConversation.phone}</h3>
+                            <h3 className="font-semibold flex items-center gap-2">
+                              {selectedConversation.phone}
+                              <ExternalLink className="h-3 w-3 text-muted-foreground" />
+                            </h3>
                             <p className="text-xs text-muted-foreground">
                               {selectedConversation.messages.length} сообщений
                             </p>
@@ -417,7 +459,7 @@ export default function SmsMonitoring() {
                         )}
                       </div>
                       {selectedConversation.clientId && (
-                        <Badge variant="secondary" className="ml-auto">
+                        <Badge variant="secondary" className="shrink-0">
                           <User className="h-3 w-3 mr-1" />
                           ID: {selectedConversation.clientId}
                         </Badge>
@@ -737,6 +779,12 @@ export default function SmsMonitoring() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <BookingDetailDialog
+        booking={selectedBooking}
+        open={bookingDialogOpen}
+        onOpenChange={setBookingDialogOpen}
+      />
     </div>
   );
 }

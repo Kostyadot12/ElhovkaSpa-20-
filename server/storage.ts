@@ -1,6 +1,6 @@
 import { drizzle } from "drizzle-orm/neon-serverless";
 import { Pool, neonConfig } from "@neondatabase/serverless";
-import { eq, and, gte, lte, sql, desc } from "drizzle-orm";
+import { eq, and, gte, lte, sql, desc, or } from "drizzle-orm";
 import ws from "ws";
 import { 
   type User, 
@@ -87,6 +87,7 @@ export interface IStorage {
   
   // Client search methods
   searchClientByPhone(phone: string): Promise<{ id: number; name: string; phone: string } | null>;
+  getBookingsByPhone(phone: string, limit?: number): Promise<Booking[]>;
   
   // SMS Template methods
   getSmsTemplates(): Promise<SmsTemplate[]>;
@@ -647,6 +648,31 @@ export class DbStorage implements IStorage {
     }
     
     return null;
+  }
+
+  // Get bookings by client phone number
+  async getBookingsByPhone(phone: string, limit: number = 10): Promise<Booking[]> {
+    // Normalize phone - extract last 10 digits
+    const digitsOnly = phone.replace(/\D/g, '');
+    const last10 = digitsOnly.slice(-10);
+    
+    if (last10.length < 10) {
+      return [];
+    }
+    
+    // Search in client.phone or clients[0].phone, order by datetime descending
+    const result = await db.select()
+      .from(bookings)
+      .where(
+        or(
+          sql`full_data->'client'->>'phone' LIKE ${'%' + last10}`,
+          sql`full_data->'clients'->0->>'phone' LIKE ${'%' + last10}`
+        )
+      )
+      .orderBy(desc(bookings.datetime))
+      .limit(limit);
+    
+    return result;
   }
 
   // SMS Template methods
