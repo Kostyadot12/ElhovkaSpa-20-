@@ -379,11 +379,11 @@ export default function Confirmations() {
       return;
     }
     
-    // Action mappings for auto-response: 1=confirm, 2=cancel, 3=callback
+    // Action mappings for auto-response: 1=confirm, 2=transfer, 3=cancel
     const actionMappings = enableAutoActions ? {
       "1": "confirm",
-      "2": "cancel", 
-      "3": "callback"
+      "2": "transfer", 
+      "3": "cancel"
     } : undefined;
     
     sendSmsMutation.mutate({
