@@ -558,47 +558,19 @@ export default function Confirmations() {
     setSelectedPreset(preset || "custom");
   };
 
-  // Filter bookings by client response status
-  // Waiting: status === 'waiting', no client response, not locally confirmed
+  // Filter bookings by YClients status
+  // Waiting: status === 'waiting', no active transfer/cancel response
+  // Trust YClients status as source of truth - if status is 'waiting', show in waiting list
+  // Even if booking was locally confirmed before, if it's now 'waiting' in YClients, show it
   const waitingBookings = bookings.filter(b => {
     const status = getStatus(b);
     const clientResponse = clientResponsesMap[b.id];
-    // Show only waiting bookings without any client response and not locally confirmed
-    return status === 'waiting' && !clientResponse && !confirmedBookingIds.has(b.id);
-  });
-
-  // Confirmed via SMS (clientResponse === 'confirm') or locally confirmed
-  const confirmedViaResponseBookings = bookings.filter(b => {
-    const status = getStatus(b);
-    const clientResponse = clientResponsesMap[b.id];
-    return (status === 'waiting' && (clientResponse === 'confirm' || confirmedBookingIds.has(b.id)));
-  });
-
-  // Transfer requests (clientResponse === 'transfer')
-  const transferBookings = bookings.filter(b => {
-    const clientResponse = clientResponsesMap[b.id];
-    return clientResponse === 'transfer';
-  });
-
-  // Cancel requests (clientResponse === 'cancel')
-  const cancelBookings = bookings.filter(b => {
-    const clientResponse = clientResponsesMap[b.id];
-    return clientResponse === 'cancel';
+    // Exclude transfer/cancel responses as they are shown in separate sections
+    const hasActiveTransferOrCancel = clientResponse === 'transfer' || clientResponse === 'cancel';
+    return status === 'waiting' && !hasActiveTransferOrCancel;
   });
 
   const sortedBookings = [...waitingBookings].sort((a, b) => {
-    return a.datetime - b.datetime;
-  });
-
-  const sortedConfirmedBookings = [...confirmedViaResponseBookings].sort((a, b) => {
-    return a.datetime - b.datetime;
-  });
-
-  const sortedTransferBookings = [...transferBookings].sort((a, b) => {
-    return a.datetime - b.datetime;
-  });
-
-  const sortedCancelBookings = [...cancelBookings].sort((a, b) => {
     return a.datetime - b.datetime;
   });
 
@@ -895,11 +867,14 @@ export default function Confirmations() {
                       const smsStatus = smsStatusMap[booking.id];
                       const sentAt = smsStatus ? new Date(smsStatus.sentAt) : null;
                       const timeSinceSent = sentAt ? Date.now() - sentAt.getTime() : Infinity;
-                      const canResend = timeSinceSent >= SMS_COOLDOWN_MS;
+                      const clientResponse = clientResponsesMap[booking.id];
+                      // If client already responded to previous SMS, allow immediate resend
+                      // Otherwise apply 2-hour cooldown
+                      const canResend = clientResponse ? true : (timeSinceSent >= SMS_COOLDOWN_MS);
                       const isSending = sendSmsMutation.isPending && smsBooking?.id === booking.id;
 
                       if (sentAt && !canResend) {
-                        // Show time since sent with disabled state
+                        // Show time since sent with disabled state (only if client hasn't responded)
                         return (
                           <div className="w-full mt-2 space-y-1">
                             <Button
@@ -938,7 +913,7 @@ export default function Confirmations() {
                           ) : (
                             <MessageSquare className="h-4 w-4 mr-2" />
                           )}
-                          {sentAt && canResend ? 'Отправить снова' : 'Отправить SMS'}
+                          {sentAt ? 'Отправить снова' : 'Отправить SMS'}
                         </Button>
                       );
                     })()}
