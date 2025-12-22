@@ -11,7 +11,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Progress } from "@/components/ui/progress";
 import { DateRangeSelector } from "@/components/date-range-selector";
 import { BookingDetailDialog } from "@/components/booking-detail-dialog";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from "@/components/ui/dialog";
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
 import { DateRange, DatePreset, DATE_PRESETS, formatDateForAPI, getDateRangeTimestamps } from "@/lib/date-utils";
@@ -94,6 +95,7 @@ export default function Confirmations() {
   const [bulkSmsDialogOpen, setBulkSmsDialogOpen] = useState(false);
   const [bulkSmsMessage, setBulkSmsMessage] = useState("");
   const [bulkEnableAutoActions, setBulkEnableAutoActions] = useState(true);
+  const [isSendingQuickSms, setIsSendingQuickSms] = useState(false);
   const { toast } = useToast();
 
   const openClientChat = (phone: string) => {
@@ -169,7 +171,7 @@ export default function Confirmations() {
   const confirmedBookingIds = new Set(confirmedIdsResponse?.data || []);
 
   // SMS Templates query
-  const { data: templatesResponse } = useQuery<{ success: boolean; data: SmsTemplate[] }>({
+  const { data: templatesResponse, isLoading: isLoadingTemplates } = useQuery<{ success: boolean; data: SmsTemplate[] }>({
     queryKey: ['/api/sms/templates'],
   });
   const templates = templatesResponse?.data || [];
@@ -401,6 +403,95 @@ export default function Confirmations() {
       clientName,
       actionMappings,
     });
+  };
+
+  // Quick SMS send with automatic "Автоподтверждение" template
+  const handleConfirmAndSendSms = async () => {
+    if (!pendingSmsBooking) return;
+    
+    const clientPhone = pendingSmsBooking.client?.phone || pendingSmsBooking.clients?.[0]?.phone;
+    const clientName = pendingSmsBooking.client?.name || pendingSmsBooking.clients?.[0]?.name;
+    const clientId = pendingSmsBooking.client?.id || pendingSmsBooking.clients?.[0]?.id;
+    
+    if (!clientPhone) {
+      toast({
+        title: "Ошибка",
+        description: "У клиента не указан номер телефона",
+        variant: "destructive",
+      });
+      setConfirmSmsDialogOpen(false);
+      setPendingSmsBooking(null);
+      return;
+    }
+    
+    // Check if templates are still loading
+    if (isLoadingTemplates) {
+      toast({
+        title: "Подождите",
+        description: "Загрузка шаблонов...",
+      });
+      return;
+    }
+    
+    // Find template "Автоподтверждение"
+    const autoTemplate = templates.find(t => t.name === "Автоподтверждение");
+    if (!autoTemplate) {
+      toast({
+        title: "Ошибка",
+        description: "Шаблон 'Автоподтверждение' не найден. Создайте шаблон с таким названием в SMS мониторинге.",
+        variant: "destructive",
+      });
+      setConfirmSmsDialogOpen(false);
+      setPendingSmsBooking(null);
+      return;
+    }
+    
+    // Apply macros to template
+    const message = substituteMacros(autoTemplate.content, pendingSmsBooking);
+    
+    // Action mappings for auto-response: 1=confirm, 2=transfer, 3=cancel
+    const actionMappings = {
+      "1": "confirm",
+      "2": "transfer", 
+      "3": "cancel"
+    };
+    
+    setIsSendingQuickSms(true);
+    setConfirmSmsDialogOpen(false);
+    
+    try {
+      const response = await apiRequest('POST', '/api/sms/send', {
+        phone: clientPhone,
+        message,
+        bookingId: pendingSmsBooking.id,
+        companyId: pendingSmsBooking.company_id,
+        clientId,
+        clientName,
+        actionMappings,
+      });
+      
+      const result = await response.json();
+      
+      if (result.success) {
+        toast({
+          title: "SMS отправлена",
+          description: result.testMode ? "Тестовый режим - сообщение сохранено" : "Сообщение отправлено успешно",
+        });
+        queryClient.invalidateQueries({ queryKey: ['/api/sms/messages'] });
+        queryClient.invalidateQueries({ queryKey: ['/api/sms/booking-status'] });
+      } else {
+        throw new Error(result.error || "Ошибка отправки");
+      }
+    } catch (error: any) {
+      toast({
+        title: "Ошибка отправки",
+        description: error.message || "Не удалось отправить SMS",
+        variant: "destructive",
+      });
+    } finally {
+      setIsSendingQuickSms(false);
+      setPendingSmsBooking(null);
+    }
   };
 
   const [loadProgress, setLoadProgress] = useState<{
@@ -877,7 +968,8 @@ export default function Confirmations() {
                       // If client already responded to previous SMS, allow immediate resend
                       // Otherwise apply 2-hour cooldown
                       const canResend = clientResponse ? true : (timeSinceSent >= SMS_COOLDOWN_MS);
-                      const isSending = sendSmsMutation.isPending && smsBooking?.id === booking.id;
+                      const isSending = (sendSmsMutation.isPending && smsBooking?.id === booking.id) || 
+                                       (isSendingQuickSms && pendingSmsBooking?.id === booking.id);
 
                       if (sentAt && !canResend) {
                         // Show time since sent with disabled state (only if client hasn't responded)
@@ -1296,16 +1388,26 @@ export default function Confirmations() {
               Отмена
             </Button>
             <Button
-              onClick={() => {
-                if (pendingSmsBooking) {
-                  handleOpenSmsDialog(pendingSmsBooking);
-                  setConfirmSmsDialogOpen(false);
-                }
-              }}
+              onClick={handleConfirmAndSendSms}
+              disabled={isSendingQuickSms || isLoadingTemplates}
               data-testid="button-proceed-send-sms"
             >
-              <Send className="h-4 w-4 mr-2" />
-              Да, отправить
+              {isSendingQuickSms ? (
+                <>
+                  <RefreshCw className="h-4 w-4 mr-2 animate-spin" />
+                  Отправка...
+                </>
+              ) : isLoadingTemplates ? (
+                <>
+                  <RefreshCw className="h-4 w-4 mr-2 animate-spin" />
+                  Загрузка...
+                </>
+              ) : (
+                <>
+                  <Send className="h-4 w-4 mr-2" />
+                  Да, отправить
+                </>
+              )}
             </Button>
           </DialogFooter>
         </DialogContent>
