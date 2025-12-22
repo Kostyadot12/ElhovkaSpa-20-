@@ -182,49 +182,11 @@ export class YClientsService {
 
   async getBookings(filters: BookingFilters = {}): Promise<YClientsApiResponse<BookingRecord[]>> {
     try {
-      const now = new Date();
-      const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime() / 1000;
       const startDate = filters.startDate ? parseInt(filters.startDate) : undefined;
       const endDate = filters.endDate ? parseInt(filters.endDate) : undefined;
 
-      // Определяем включает ли запрос сегодняшние записи
-      const requestIncludesToday = !endDate || endDate >= todayStart;
-      const requestOnlyPastDays = endDate && endDate < todayStart;
-
-      // Если запрос только для прошлых дней - берем ТОЛЬКО из БД, никогда не делаем API запрос
-      if (requestOnlyPastDays) {
-        const dbBookings = await storage.getBookings({
-          startDate,
-          endDate,
-          staffId: filters.staffId,
-          clientId: filters.clientId,
-          companyId: filters.companyId,
-          paymentType: filters.paymentType && filters.paymentType !== 'all' ? filters.paymentType : undefined,
-        });
-
-        console.log(`[YClients] Request for past days only, found ${dbBookings.length} bookings in DB (no API call)`);
-
-        const bookingRecords = dbBookings.map(b => b.fullData as unknown as BookingRecord);
-        
-        let filteredRecords = bookingRecords;
-        if (filters.status && filters.status !== 'all') {
-          filteredRecords = bookingRecords.filter(booking => {
-            const status = getBookingStatus(booking);
-            return status === filters.status;
-          });
-        }
-
-        return {
-          success: true,
-          data: filteredRecords,
-          meta: {
-            total_count: filteredRecords.length,
-            message: "Data from database (past days only, no API call)",
-          },
-        };
-      }
-
-      // Проверяем БД на наличие сегодняшних записей
+      // ВСЕГДА берём данные из БД - никогда не делаем автоматический запрос к API
+      // Запрос к API делается только через отдельный endpoint load-range при нажатии кнопки
       const dbBookings = await storage.getBookings({
         startDate,
         endDate,
@@ -234,176 +196,29 @@ export class YClientsService {
         paymentType: filters.paymentType && filters.paymentType !== 'all' ? filters.paymentType : undefined,
       });
 
-      console.log(`[YClients] Found ${dbBookings.length} bookings in DB`);
+      console.log(`[YClients] Found ${dbBookings.length} bookings in DB (database-only mode)`);
 
-      // Проверяем есть ли свежие сегодняшние записи в БД
-      // ВАЖНО: используем datetime (числовой timestamp), а не date (строка)
-      // Фильтруем только активные (не удаленные) записи
-      const todayBookingsInDb = dbBookings.filter(b => !b.deleted && b.datetime >= todayStart);
+      const bookingRecords = dbBookings.map(b => b.fullData as unknown as BookingRecord);
       
-      // Проверяем свежесть по ПОСЛЕДНЕМУ обновлению, а не по каждой записи
-      let needsApiUpdate = false;
-      if (requestIncludesToday) {
-        if (todayBookingsInDb.length === 0) {
-          needsApiUpdate = true;
-        } else {
-          // Находим самое свежее обновление среди сегодняшних записей
-          const mostRecentUpdate = todayBookingsInDb.reduce((latest, booking) => {
-            return booking.updatedAt > latest ? booking.updatedAt : latest;
-          }, todayBookingsInDb[0].updatedAt);
-          
-          needsApiUpdate = this.shouldUpdateFromAPI(todayStart, mostRecentUpdate);
-        }
-      }
-
-      // Если не нужно обновление - возвращаем из БД
-      if (!needsApiUpdate && dbBookings.length > 0) {
-        console.log("[YClients] Using cached bookings from DB, no API call needed");
-        const bookingRecords = dbBookings.map(b => b.fullData as unknown as BookingRecord);
-        
-        let filteredRecords = bookingRecords;
-        if (filters.status && filters.status !== 'all') {
-          filteredRecords = bookingRecords.filter(booking => {
-            const status = getBookingStatus(booking);
-            return status === filters.status;
-          });
-        }
-
-        return {
-          success: true,
-          data: filteredRecords,
-          meta: {
-            total_count: filteredRecords.length,
-            message: "Data from database cache",
-          },
-        };
-      }
-
-      // Загружаем из API
-      console.log("[YClients] Fetching fresh data from YClients API");
-      const params: Record<string, any> = {
-        count: filters.count || 300, // Увеличиваем для загрузки больше данных
-        page: filters.page || 1,
-      };
-
-      // Конвертируем unix timestamps в формат YYYY-MM-DD для YClients API
-      if (startDate) {
-        const date = new Date(startDate * 1000);
-        params.start_date = date.toISOString().split('T')[0];
-      } else {
-        // Если не указана дата - загружаем последние 30 дней
-        const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
-        params.start_date = thirtyDaysAgo.toISOString().split('T')[0];
-      }
-
-      if (endDate) {
-        const date = new Date(endDate * 1000);
-        params.end_date = date.toISOString().split('T')[0];
-      }
-
-      if (filters.staffId) {
-        params.staff_id = filters.staffId;
-      }
-
-      if (filters.clientId) {
-        params.client_id = filters.clientId;
-      }
-
-      // Ждем получения User Token если еще не готов
-      if (!this.userToken) {
-        console.log("[YClients] Waiting for User Token initialization...");
-        await new Promise(resolve => setTimeout(resolve, 2000));
-      }
-
-      const response = await this.client.get<YClientsApiResponse<BookingRecord[]>>(
-        `/records/${this.companyId}`,
-        { 
-          params,
-          headers: this.getAuthHeaders()
-        }
-      );
-
-      if (response.data.success && response.data.data.length > 0) {
-        // Нормализуем данные (конвертируем строковые даты в timestamps)
-        const targetCompanyId = parseInt(this.companyId, 10);
-        const normalizedBookings = response.data.data.map(b => this.normalizeBookingRecord(b, targetCompanyId));
-        
-        // Сохраняем все записи в БД
-        console.log(`[YClients] Saving ${normalizedBookings.length} bookings to DB`);
-        await storage.upsertBookings(normalizedBookings);
-      }
-
-      // Нормализуем данные для возврата
-      const targetCompanyId = parseInt(this.companyId, 10);
-      const normalizedData = response.data.success 
-        ? response.data.data.map(b => this.normalizeBookingRecord(b, targetCompanyId))
-        : [];
-
-      // Filter by status and payment_type if needed (client-side filtering)
-      let filteredData = normalizedData;
-      
-      if (filters.status && filters.status !== 'all' && response.data.success) {
-        filteredData = filteredData.filter(booking => {
+      let filteredRecords = bookingRecords;
+      if (filters.status && filters.status !== 'all') {
+        filteredRecords = bookingRecords.filter(booking => {
           const status = getBookingStatus(booking);
           return status === filters.status;
         });
       }
-      
-      if (filters.paymentType && filters.paymentType !== 'all' && response.data.success) {
-        filteredData = filteredData.filter(booking => {
-          return booking.payment_type === filters.paymentType;
-        });
-      }
-      
-      const result = {
-        ...response.data,
-        data: filteredData,
+
+      return {
+        success: true,
+        data: filteredRecords,
         meta: {
-          ...response.data.meta,
-          total_count: filteredData.length,
+          total_count: filteredRecords.length,
+          message: "Data from database (use 'Load from API' button to refresh)",
         },
       };
-
-      return result;
     } catch (error) {
-      console.error("Error fetching bookings from YClients:", error);
-      
-      // Fallback to database if API fails
-      try {
-        const dbBookings = await storage.getBookings({
-          startDate: filters.startDate ? parseInt(filters.startDate) : undefined,
-          endDate: filters.endDate ? parseInt(filters.endDate) : undefined,
-          staffId: filters.staffId,
-          clientId: filters.clientId,
-          paymentType: filters.paymentType && filters.paymentType !== 'all' ? filters.paymentType : undefined,
-        });
-
-        if (dbBookings.length > 0) {
-          console.log(`[YClients] API failed, returning ${dbBookings.length} bookings from DB cache`);
-          const bookingRecords = dbBookings.map(b => b.fullData as unknown as BookingRecord);
-          
-          let filteredRecords = bookingRecords;
-          if (filters.status && filters.status !== 'all') {
-            filteredRecords = bookingRecords.filter(booking => {
-              const status = getBookingStatus(booking);
-              return status === filters.status;
-            });
-          }
-
-          return {
-            success: true,
-            data: filteredRecords,
-            meta: {
-              total_count: filteredRecords.length,
-              message: "Data from database (API unavailable)",
-            },
-          };
-        }
-      } catch (dbError) {
-        console.error("Error fetching from database:", dbError);
-      }
-
-      throw new Error("Failed to fetch bookings");
+      console.error("Error fetching bookings from database:", error);
+      throw new Error("Failed to fetch bookings from database");
     }
   }
 

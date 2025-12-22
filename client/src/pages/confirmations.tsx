@@ -158,7 +158,7 @@ export default function Confirmations() {
       }
       return response.json();
     },
-    refetchInterval: 10000, // Auto-refresh every 10 seconds
+    // НЕ используем автообновление - данные обновляются только по кнопке "Загрузить с API"
   });
 
   const bookings = bookingsResponse?.data || [];
