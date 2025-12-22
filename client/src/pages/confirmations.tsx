@@ -127,19 +127,7 @@ export default function Confirmations() {
     const formattedDate = format(visitDate, "d MMMM", { locale: ru });
     const formattedTime = format(visitDate, "HH:mm");
     
-    console.log("[substituteMacros] Input:", { 
-      template: template.substring(0, 50) + "...", 
-      booking_id: booking.id,
-      datetime: booking.datetime,
-      company_id: booking.company_id,
-      company_found: !!company,
-      services: booking.services,
-      formattedDate,
-      formattedTime,
-      serviceTitle
-    });
-    
-    const result = template
+    return template
       .replace(/{client_name}/g, clientName)
       .replace(/{visit_date}/g, formattedDate)
       .replace(/{visit_time}/g, formattedTime)
@@ -149,9 +137,6 @@ export default function Confirmations() {
       .replace(/{branch_address}/g, company?.address || "")
       .replace(/{branch_phone}/g, company?.phone || "")
       .replace(/{branch_city}/g, company?.city || "");
-    
-    console.log("[substituteMacros] Result:", result.substring(0, 100) + "...");
-    return result;
   };
 
   const { data: bookingsResponse, isLoading } = useQuery<YClientsApiResponse<BookingRecord[]>>({
