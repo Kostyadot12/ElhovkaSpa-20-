@@ -595,6 +595,36 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  // Get bookings (lightweight - without fullData JSON)
+  app.get("/api/bookings/light", async (req, res) => {
+    try {
+      const startDate = req.query.start_date ? parseInt(req.query.start_date as string) : undefined;
+      const endDate = req.query.end_date ? parseInt(req.query.end_date as string) : undefined;
+      const companyId = req.query.company_id ? parseInt(req.query.company_id as string) : undefined;
+      
+      const bookings = await storage.getBookingsLight({
+        startDate,
+        endDate,
+        companyId,
+      });
+      
+      console.log(`[API] Light bookings query: ${bookings.length} results`);
+      
+      res.json({
+        success: true,
+        data: bookings,
+        meta: { total_count: bookings.length },
+      });
+    } catch (error: any) {
+      console.error("Error in /api/bookings/light:", error);
+      res.status(500).json({
+        success: false,
+        data: [],
+        meta: { message: error.message },
+      });
+    }
+  });
+
   // Get recent bookings
   app.get("/api/bookings/recent", async (req, res) => {
     try {

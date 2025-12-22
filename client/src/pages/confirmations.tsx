@@ -140,23 +140,49 @@ export default function Confirmations() {
   };
 
   const { data: bookingsResponse, isLoading } = useQuery<YClientsApiResponse<BookingRecord[]>>({
-    queryKey: ['/api/bookings', startDate, endDate, selectedCompanyId],
+    queryKey: ['/api/bookings/light', startDate, endDate, selectedCompanyId],
     queryFn: async () => {
       const queryParams = new URLSearchParams({
         start_date: startDate,
         end_date: endDate,
-        count: '1000'
       });
       
       if (selectedCompanyId !== "all") {
         queryParams.append('company_id', selectedCompanyId);
       }
       
-      const response = await fetch(`/api/bookings?${queryParams.toString()}`);
+      const response = await fetch(`/api/bookings/light?${queryParams.toString()}`);
       if (!response.ok) {
         throw new Error('Failed to fetch bookings');
       }
-      return response.json();
+      const data = await response.json();
+      
+      // Конвертируем лёгкие данные в формат BookingRecord
+      const bookings = (data.data || []).map((b: any) => {
+        const clientData = b.client_name ? { id: b.client_id, name: b.client_name, phone: b.client_phone || '' } : null;
+        const serviceCost = typeof b.service_cost === 'number' ? b.service_cost : (parseFloat(b.service_cost) || 0);
+        return {
+          id: b.id,
+          company_id: b.company_id,
+          staff_id: b.staff_id,
+          created_user_id: b.created_user_id,
+          datetime: b.datetime,
+          date: b.date,
+          attendance: b.attendance ?? 0,
+          confirmed: b.confirmed ?? 0,
+          seance_length: b.seance_length,
+          deleted: b.deleted ?? false,
+          paid_full: b.paid_full ?? 0,
+          payment_type: b.payment_type || 'unpaid',
+          payment_amount: typeof b.payment_amount === 'number' ? b.payment_amount : (parseFloat(b.payment_amount) || 0),
+          comment: b.comment || '',
+          client: clientData,
+          clients: clientData ? [clientData] : [],
+          services: b.service_title ? [{ title: b.service_title, cost: serviceCost }] : [],
+        };
+      });
+      
+      return { success: true, data: bookings, meta: data.meta };
     },
     // НЕ используем автообновление - данные обновляются только по кнопке "Загрузить с API"
   });
@@ -615,7 +641,7 @@ export default function Confirmations() {
       });
     },
     onSuccess: (data: any) => {
-      queryClient.invalidateQueries({ queryKey: ['/api/bookings', startDate, endDate, selectedCompanyId] });
+      queryClient.invalidateQueries({ queryKey: ['/api/bookings/light', startDate, endDate, selectedCompanyId] });
       
       const totalLoaded = data.totalLoaded || data.total || 0;
       toast({

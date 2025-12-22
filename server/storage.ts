@@ -60,6 +60,11 @@ export interface IStorage {
   getBookingsUpdatedBefore(timestamp: Date): Promise<Booking[]>;
   getBookingsForDate(date: number): Promise<Booking[]>;
   deleteBookingsNotInList(companyId: number, startDate: number, endDate: number, keepIds: number[]): Promise<number>;
+  getBookingsLight(filters: {
+    startDate?: number;
+    endDate?: number;
+    companyId?: number;
+  }): Promise<any[]>;
   
   // Goods Transactions methods
   getGoodsTransactions(filters: {
@@ -380,6 +385,63 @@ export class DbStorage implements IStorage {
     }
     
     return deleted.length;
+  }
+
+  async getBookingsLight(filters: {
+    startDate?: number;
+    endDate?: number;
+    companyId?: number;
+  }): Promise<any[]> {
+    const conditions: string[] = ["deleted = false"];
+    const params: any[] = [];
+    let paramIndex = 1;
+    
+    if (filters.startDate) {
+      conditions.push(`datetime >= $${paramIndex}`);
+      params.push(filters.startDate);
+      paramIndex++;
+    }
+    if (filters.endDate) {
+      conditions.push(`datetime <= $${paramIndex}`);
+      params.push(filters.endDate);
+      paramIndex++;
+    }
+    if (filters.companyId) {
+      conditions.push(`company_id = $${paramIndex}`);
+      params.push(filters.companyId);
+      paramIndex++;
+    }
+    
+    const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
+    
+    const query = `
+      SELECT 
+        id,
+        company_id,
+        staff_id,
+        created_user_id,
+        client_id,
+        datetime,
+        date,
+        attendance,
+        confirmed,
+        seance_length,
+        deleted,
+        paid_full,
+        payment_type,
+        payment_amount,
+        COALESCE(full_data->'client'->>'name', full_data->'clients'->0->>'name', '') as client_name,
+        COALESCE(full_data->'client'->>'phone', full_data->'clients'->0->>'phone', '') as client_phone,
+        COALESCE(full_data->'services'->0->>'title', '') as service_title,
+        COALESCE((full_data->'services'->0->>'cost')::numeric, 0) as service_cost,
+        COALESCE(full_data->>'comment', '') as comment
+      FROM bookings
+      ${whereClause}
+      ORDER BY datetime
+    `;
+    
+    const result = await pool.query(query, params);
+    return result.rows;
   }
 
   // Goods Transactions methods
