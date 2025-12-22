@@ -163,6 +163,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
           currentPage: data.currentPage,
         };
         res.write(`data: ${JSON.stringify(progressMessage)}\n\n`);
+        // Принудительно сбрасываем буфер для мгновенной отправки
+        if (typeof (res as any).flush === 'function') {
+          (res as any).flush();
+        }
         
         // Отправляем загруженные записи если есть
         if (data.batchRecords && data.batchRecords.length > 0) {
@@ -172,6 +176,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
             count: data.batchRecords.length,
           };
           res.write(`data: ${JSON.stringify(batchMessage)}\n\n`);
+          if (typeof (res as any).flush === 'function') {
+            (res as any).flush();
+          }
         }
       };
 
@@ -260,6 +267,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
           overallLoaded: data.overallLoaded,
         };
         res.write(`data: ${JSON.stringify(progressMessage)}\n\n`);
+        // Принудительно сбрасываем буфер
+        if (typeof (res as any).flush === 'function') {
+          (res as any).flush();
+        }
         
         // Отправляем загруженные записи если есть
         if (data.batchRecords && data.batchRecords.length > 0) {
@@ -270,6 +281,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
             currentBranch: data.currentBranch,
           };
           res.write(`data: ${JSON.stringify(batchMessage)}\n\n`);
+          if (typeof (res as any).flush === 'function') {
+            (res as any).flush();
+          }
         }
       };
 

@@ -671,8 +671,10 @@ export default function Confirmations() {
                     if (line.startsWith('data: ')) {
                       try {
                         const data = JSON.parse(line.slice(6));
+                        console.log('[SSE] Received event:', data.type, data);
 
                         if (data.type === 'progress') {
+                          console.log('[SSE Progress]', data.loaded, '/', data.total, '(', data.percentage, '%)');
                           setLoadProgress({
                             loaded: data.loaded,
                             total: data.total,
