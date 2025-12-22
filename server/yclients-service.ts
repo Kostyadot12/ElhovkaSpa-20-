@@ -1258,6 +1258,7 @@ export class YClientsService {
       let page = 1;
       let totalBookings = 0;
       const pageSize = 300; // Максимум на страницу
+      const allBookingIds: number[] = []; // Собираем все ID для удаления отсутствующих
 
       // Сначала делаем запрос чтобы узнать общее количество
       const firstParams = {
@@ -1295,6 +1296,7 @@ export class YClientsService {
       const normalizedFirstBookings = firstBookings.map(b => this.normalizeBookingRecord(b, targetCompanyId));
       await storage.upsertBookings(normalizedFirstBookings);
       totalBookings += firstBookings.length;
+      allBookingIds.push(...firstBookings.map(b => b.id));
 
       // Отправляем прогресс для первой страницы
       if (onProgress) {
@@ -1344,6 +1346,7 @@ export class YClientsService {
           // Сохраняем в БД
           await storage.upsertBookings(normalizedBookings);
           totalBookings += bookings.length;
+          allBookingIds.push(...bookings.map(b => b.id));
 
           // Отправляем прогресс
           if (onProgress) {
@@ -1364,6 +1367,20 @@ export class YClientsService {
       }
 
       console.log(`[YClients Load Range] Completed! Loaded ${page} pages, ${totalBookings} total bookings for ${startDate} to ${endDate}`);
+
+      // Удаляем из БД записи которых больше нет в API (перенесённые/удалённые)
+      const { startTimestamp, endTimestamp } = getDateRange(startDate);
+      // Для диапазона дат берём endTimestamp от endDate
+      const endRange = getDateRange(endDate);
+      const deletedCount = await storage.deleteBookingsNotInList(
+        targetCompanyId,
+        startTimestamp,
+        endRange.endTimestamp,
+        allBookingIds
+      );
+      if (deletedCount > 0) {
+        console.log(`[YClients Load Range] Cleaned up ${deletedCount} stale bookings from DB`);
+      }
 
       // АВТОМАТИЧЕСКОЕ ИЗВЛЕЧЕНИЕ ТОВАРНЫХ ТРАНЗАКЦИЙ из загруженных bookings
       console.log(`[YClients Load Range] Extracting goods transactions from loaded bookings...`);

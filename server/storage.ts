@@ -1,6 +1,6 @@
 import { drizzle } from "drizzle-orm/neon-serverless";
 import { Pool, neonConfig } from "@neondatabase/serverless";
-import { eq, and, gte, lte, sql, desc, or } from "drizzle-orm";
+import { eq, and, gte, lte, sql, desc, or, notInArray, inArray } from "drizzle-orm";
 import ws from "ws";
 import { 
   type User, 
@@ -59,6 +59,7 @@ export interface IStorage {
   upsertBookings(bookings: BookingRecord[]): Promise<Booking[]>;
   getBookingsUpdatedBefore(timestamp: Date): Promise<Booking[]>;
   getBookingsForDate(date: number): Promise<Booking[]>;
+  deleteBookingsNotInList(companyId: number, startDate: number, endDate: number, keepIds: number[]): Promise<number>;
   
   // Goods Transactions methods
   getGoodsTransactions(filters: {
@@ -356,6 +357,29 @@ export class DbStorage implements IStorage {
     return await db.select().from(bookings)
       .where(eq(bookings.date, date))
       .orderBy(bookings.datetime);
+  }
+
+  async deleteBookingsNotInList(companyId: number, startDate: number, endDate: number, keepIds: number[]): Promise<number> {
+    const conditions = [
+      eq(bookings.companyId, companyId),
+      gte(bookings.datetime, startDate),
+      lte(bookings.datetime, endDate)
+    ];
+    
+    if (keepIds.length > 0) {
+      conditions.push(notInArray(bookings.id, keepIds));
+    }
+    
+    const deleted = await db
+      .delete(bookings)
+      .where(and(...conditions))
+      .returning({ id: bookings.id });
+    
+    if (deleted.length > 0) {
+      console.log(`[Storage] Deleted ${deleted.length} bookings not in API response for company ${companyId}`);
+    }
+    
+    return deleted.length;
   }
 
   // Goods Transactions methods
