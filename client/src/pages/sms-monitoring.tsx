@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
+import { useSearch, useLocation } from "wouter";
 import { MessageSquare, Webhook, Settings, Send, ArrowUpRight, ArrowDownLeft, Percent, MessageCircle, Phone, Copy, Check, Wifi, WifiOff, Plus, Trash2, RefreshCw, User, Download, Loader2, ExternalLink } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -54,6 +55,8 @@ function getInitials(name: string): string {
 }
 
 export default function SmsMonitoring() {
+  const searchString = useSearch();
+  const [, navigate] = useLocation();
   const [selectedPhone, setSelectedPhone] = useState<string | null>(null);
   const [messageInput, setMessageInput] = useState('');
   const [copied, setCopied] = useState(false);
@@ -63,6 +66,7 @@ export default function SmsMonitoring() {
   const [bookingDialogOpen, setBookingDialogOpen] = useState(false);
   const [selectedBooking, setSelectedBooking] = useState<BookingRecord | null>(null);
   const [loadingBookings, setLoadingBookings] = useState(false);
+  const [initialPhoneHandled, setInitialPhoneHandled] = useState(false);
   const { toast } = useToast();
 
   const webhookUrl = `${window.location.origin}/api/sms/webhook`;
@@ -123,6 +127,34 @@ export default function SmsMonitoring() {
   const selectedConversation = selectedPhone 
     ? conversations.find(c => c.phone === selectedPhone) 
     : null;
+
+  // Handle phone from URL parameter (for navigation from confirmations page)
+  useEffect(() => {
+    if (initialPhoneHandled) return;
+    
+    const params = new URLSearchParams(searchString);
+    const phoneParam = params.get('phone');
+    
+    if (phoneParam && conversations.length > 0) {
+      // Find conversation with this phone (normalize for comparison)
+      const normalizedParam = phoneParam.replace(/\D/g, '').slice(-10);
+      const matchingConversation = conversations.find(c => {
+        const normalizedConvPhone = c.phone.replace(/\D/g, '').slice(-10);
+        return normalizedConvPhone === normalizedParam;
+      });
+      
+      if (matchingConversation) {
+        setSelectedPhone(matchingConversation.phone);
+      } else {
+        // If no conversation exists, still set the phone so we can start a new chat
+        setSelectedPhone(phoneParam);
+      }
+      
+      // Clear the URL parameter after handling
+      navigate('/sms-monitoring', { replace: true });
+      setInitialPhoneHandled(true);
+    }
+  }, [searchString, conversations, initialPhoneHandled, navigate]);
 
   // Send SMS mutation
   const sendSmsMutation = useMutation({

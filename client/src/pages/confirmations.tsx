@@ -1,8 +1,9 @@
 import { useState, useEffect, useMemo } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
+import { useLocation } from "wouter";
 import { format, formatDistanceToNow } from "date-fns";
 import { ru } from "date-fns/locale";
-import { Phone, User, MapPin, Clock, Calendar, CheckCircle2, XCircle, AlertCircle, Download, RefreshCw, MessageSquare, Send, Plus, X, ThumbsUp, Users, ArrowRightLeft, Ban } from "lucide-react";
+import { Phone, User, MapPin, Clock, Calendar, CheckCircle2, XCircle, AlertCircle, Download, RefreshCw, MessageSquare, MessageCircle, Send, Plus, X, ThumbsUp, Users, ArrowRightLeft, Ban } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -77,6 +78,7 @@ function getStatusBadgeVariant(status: ConfirmationStatus): { className: string;
 }
 
 export default function Confirmations() {
+  const [, navigate] = useLocation();
   const todayPreset = DATE_PRESETS.find(p => p.value === "today");
   const [dateRange, setDateRange] = useState<DateRange>(todayPreset?.getRange() || { from: new Date(), to: new Date() });
   const [selectedPreset, setSelectedPreset] = useState<DatePreset>("today");
@@ -93,6 +95,10 @@ export default function Confirmations() {
   const [bulkSmsMessage, setBulkSmsMessage] = useState("");
   const [bulkEnableAutoActions, setBulkEnableAutoActions] = useState(true);
   const { toast } = useToast();
+
+  const openClientChat = (phone: string) => {
+    navigate(`/sms-monitoring?phone=${encodeURIComponent(phone)}`);
+  };
 
   const { startDate, endDate } = getDateRangeTimestamps(dateRange);
 
@@ -876,11 +882,11 @@ export default function Confirmations() {
                       if (sentAt && !canResend) {
                         // Show time since sent with disabled state (only if client hasn't responded)
                         return (
-                          <div className="w-full mt-2 space-y-1">
+                          <div className="flex gap-2 mt-2 w-full">
                             <Button
                               size="sm"
                               variant="outline"
-                              className="w-full bg-muted/50"
+                              className="flex-1 bg-muted/50"
                               disabled
                               data-testid={`button-sms-sent-${booking.id}`}
                             >
@@ -891,30 +897,54 @@ export default function Confirmations() {
                               )}
                               Отправлено {formatDistanceToNow(sentAt, { locale: ru, addSuffix: true })}
                             </Button>
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                openClientChat(clientPhone);
+                              }}
+                              data-testid={`button-chat-${booking.id}`}
+                            >
+                              <MessageCircle className="h-4 w-4" />
+                            </Button>
                           </div>
                         );
                       }
 
                       return (
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          className="w-full mt-2"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setPendingSmsBooking(booking);
-                            setConfirmSmsDialogOpen(true);
-                          }}
-                          disabled={isSending}
-                          data-testid={`button-send-sms-${booking.id}`}
-                        >
-                          {isSending ? (
-                            <RefreshCw className="h-4 w-4 mr-2 animate-spin" />
-                          ) : (
-                            <MessageSquare className="h-4 w-4 mr-2" />
-                          )}
-                          {sentAt ? 'Отправить снова' : 'Отправить SMS'}
-                        </Button>
+                        <div className="flex gap-2 mt-2 w-full">
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="flex-1"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setPendingSmsBooking(booking);
+                              setConfirmSmsDialogOpen(true);
+                            }}
+                            disabled={isSending}
+                            data-testid={`button-send-sms-${booking.id}`}
+                          >
+                            {isSending ? (
+                              <RefreshCw className="h-4 w-4 mr-2 animate-spin" />
+                            ) : (
+                              <MessageSquare className="h-4 w-4 mr-2" />
+                            )}
+                            {sentAt ? 'Повторить' : 'Подтверждение SMS'}
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              openClientChat(clientPhone);
+                            }}
+                            data-testid={`button-chat-${booking.id}`}
+                          >
+                            <MessageCircle className="h-4 w-4" />
+                          </Button>
+                        </div>
                       );
                     })()}
                   </div>
@@ -936,7 +966,7 @@ export default function Confirmations() {
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <MessageSquare className="h-5 w-5" />
-              Отправить SMS
+              Подтверждение SMS
             </DialogTitle>
           </DialogHeader>
           
