@@ -1663,11 +1663,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
         
         if (!normalizedPhone || !messageText) continue;
         
-        // Check if message already exists
+        // Check if message already exists (including outgoing to prevent duplicating our own sent messages)
         const existingMessages = await storage.getSmsMessages({ phone: normalizedPhone });
         const alreadyExists = existingMessages.some(m => 
           m.textbeeMessageId === messageId || 
-          (m.direction === 'incoming' && m.message === messageText && m.phone === normalizedPhone)
+          (m.message === messageText && m.phone === normalizedPhone)
         );
         
         if (!alreadyExists) {
