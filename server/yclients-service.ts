@@ -946,6 +946,7 @@ export class YClientsService {
       percentage: number; 
       currentPage: number;
       overallLoaded: number;
+      batchRecords?: BookingRecord[];
     }) => void
   ): Promise<{
     totalBookings: number;
@@ -1002,6 +1003,7 @@ export class YClientsService {
                     percentage: progressData.percentage,
                     currentPage: progressData.currentPage,
                     overallLoaded: overallTotalBookings + progressData.loaded,
+                    batchRecords: progressData.batchRecords,
                   });
                 }
               },
@@ -1053,7 +1055,7 @@ export class YClientsService {
   async loadBookingsRange(
     startDate: string, 
     endDate: string,
-    onProgress?: (data: { loaded: number; total: number; percentage: number; currentPage: number }) => void,
+    onProgress?: (data: { loaded: number; total: number; percentage: number; currentPage: number; batchRecords?: BookingRecord[] }) => void,
     companyId?: number
   ): Promise<{
     pagesLoaded: number;
@@ -1113,10 +1115,10 @@ export class YClientsService {
       totalBookings += firstBookings.length;
       allBookingIds.push(...firstBookings.map(b => b.id));
 
-      // Отправляем прогресс для первой страницы
+      // Отправляем прогресс для первой страницы с данными
       if (onProgress) {
         const percentage = estimatedTotal > 0 ? Math.round((totalBookings / estimatedTotal) * 100) : 100;
-        onProgress({ loaded: totalBookings, total: estimatedTotal, percentage, currentPage: page });
+        onProgress({ loaded: totalBookings, total: estimatedTotal, percentage, currentPage: page, batchRecords: normalizedFirstBookings });
       }
 
       // Если первая страница содержит все данные - не загружаем остальные страницы
@@ -1163,10 +1165,10 @@ export class YClientsService {
           totalBookings += bookings.length;
           allBookingIds.push(...bookings.map(b => b.id));
 
-          // Отправляем прогресс
+          // Отправляем прогресс с загруженными данными
           if (onProgress) {
             const percentage = estimatedTotal > 0 ? Math.round((totalBookings / estimatedTotal) * 100) : 100;
-            onProgress({ loaded: totalBookings, total: estimatedTotal, percentage, currentPage: page });
+            onProgress({ loaded: totalBookings, total: estimatedTotal, percentage, currentPage: page, batchRecords: normalizedBookings });
           }
 
           // Если получили меньше чем запрашивали - это последняя страница

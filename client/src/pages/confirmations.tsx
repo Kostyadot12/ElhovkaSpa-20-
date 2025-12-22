@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo } from "react";
-import { useQuery, useMutation } from "@tanstack/react-query";
+import { useQuery, useMutation, useIsFetching } from "@tanstack/react-query";
 import { useLocation } from "wouter";
 import { format, formatDistanceToNow } from "date-fns";
 import { ru } from "date-fns/locale";
@@ -139,8 +139,9 @@ export default function Confirmations() {
       .replace(/{branch_city}/g, company?.city || "");
   };
 
-  const { data: bookingsResponse, isLoading } = useQuery<YClientsApiResponse<BookingRecord[]>>({
-    queryKey: ['/api/bookings/light', startDate, endDate, selectedCompanyId],
+  const lightQueryKey = ['/api/bookings/light', startDate, endDate, selectedCompanyId];
+  const { data: bookingsResponse, isLoading, isFetching: isLightFetching, status: lightQueryStatus } = useQuery<YClientsApiResponse<BookingRecord[]>>({
+    queryKey: lightQueryKey,
     queryFn: async () => {
       const queryParams = new URLSearchParams({
         start_date: startDate,
@@ -529,11 +530,32 @@ export default function Confirmations() {
     totalBranches?: number;
     overallLoaded?: number;
   } | null>(null);
+  
+  // Стримящиеся записи (показываются в реальном времени во время загрузки)
+  const [streamingBookings, setStreamingBookings] = useState<BookingRecord[]>([]);
+  const [isStreaming, setIsStreaming] = useState(false);
+  const [pendingStreamingClear, setPendingStreamingClear] = useState(false);
+  
+  // Эффект для плавного перехода от стриминга к финальным данным
+  // Ждём когда query завершится (isFetching === false) и статус 'success'
+  // Это работает и для пустых результатов (когда bookings.length === 0)
+  useEffect(() => {
+    if (pendingStreamingClear && !isLightFetching && lightQueryStatus === 'success') {
+      // Query успешно завершился - очищаем стриминг состояние
+      setIsStreaming(false);
+      setStreamingBookings([]);
+      setPendingStreamingClear(false);
+    }
+  }, [pendingStreamingClear, isLightFetching, lightQueryStatus]);
 
   const loadFromApiMutation = useMutation({
     mutationFn: async () => {
       const startDateFormatted = formatDateForAPI(dateRange.from);
       const endDateFormatted = formatDateForAPI(dateRange.to);
+      
+      // Начинаем стриминг - очищаем предыдущие данные
+      setStreamingBookings([]);
+      setIsStreaming(true);
       
       return new Promise((resolve, reject) => {
         const isAllBranches = selectedCompanyId === "all";
@@ -599,12 +621,43 @@ export default function Confirmations() {
                             totalBranches: data.totalBranches,
                             overallLoaded: data.overallLoaded,
                           });
+                        } else if (data.type === 'batch') {
+                          // Получили порцию записей - добавляем к стримящимся
+                          const batchRecords = (data.records || []).map((b: any) => {
+                            const clientData = b.client || (b.clients && b.clients[0]) || {};
+                            return {
+                              id: b.id,
+                              company_id: b.companyId || b.company_id,
+                              staff_id: b.staffId || b.staff_id,
+                              created_user_id: b.createdUserId || b.created_user_id,
+                              datetime: b.datetime,
+                              date: b.date,
+                              create_date: b.createDate || b.create_date || '',
+                              online: b.online ?? false,
+                              visit_attendance: b.visitAttendance || b.visit_attendance,
+                              length: b.length ?? 0,
+                              attendance: b.attendance ?? 0,
+                              confirmed: b.confirmed ?? 0,
+                              seance_length: b.seanceLength || b.seance_length,
+                              deleted: b.deleted ?? false,
+                              paid_full: (b.paidFull || b.paid_full) ?? 0,
+                              client: clientData.id ? clientData : (b.client || null),
+                              clients: b.clients || [],
+                              services: b.services || (b.fullData?.services || []),
+                              staff: b.staff || b.fullData?.staff,
+                              fullData: b.fullData,
+                            } as BookingRecord;
+                          });
+                          setStreamingBookings(prev => [...prev, ...batchRecords]);
                         } else if (data.type === 'complete') {
                           setLoadProgress(null);
+                          // isStreaming и streamingBookings будут сброшены в onSuccess после refetch
                           resolve(data);
                           return;
                         } else if (data.type === 'error') {
                           setLoadProgress(null);
+                          setIsStreaming(false);
+                          setStreamingBookings([]);
                           reject(new Error(data.message));
                           return;
                         }
@@ -641,15 +694,24 @@ export default function Confirmations() {
       });
     },
     onSuccess: (data: any) => {
-      queryClient.invalidateQueries({ queryKey: ['/api/bookings/light', startDate, endDate, selectedCompanyId] });
+      const totalLoaded = data.totalBookings || data.totalLoaded || data.total || 0;
       
-      const totalLoaded = data.totalLoaded || data.total || 0;
+      // Запускаем refetch и устанавливаем флаг для ожидания получения данных
+      // useEffect отследит когда данные получены и очистит стриминг
+      queryClient.refetchQueries({ 
+        queryKey: lightQueryKey,
+        type: 'active'
+      });
+      setPendingStreamingClear(true);
+      
       toast({
         title: "Загрузка завершена",
         description: `Загружено ${totalLoaded} записей`,
       });
     },
     onError: (error: Error) => {
+      setIsStreaming(false);
+      setStreamingBookings([]);
       toast({
         title: "Ошибка загрузки",
         description: error.message,
@@ -696,6 +758,16 @@ export default function Confirmations() {
   const sortedBookings = [...waitingBookings].sort((a, b) => {
     return a.datetime - b.datetime;
   });
+  
+  // Во время стриминга показываем стримящиеся записи (все, не только waiting)
+  // После завершения показываем обычные отфильтрованные записи
+  const displayBookings = useMemo(() => {
+    if (isStreaming && streamingBookings.length > 0) {
+      // Во время стриминга показываем все записи отсортированные по времени
+      return [...streamingBookings].sort((a, b) => a.datetime - b.datetime);
+    }
+    return sortedBookings;
+  }, [isStreaming, streamingBookings, sortedBookings]);
 
   const handleConfirmBooking = (booking: BookingRecord, e: React.MouseEvent) => {
     e.stopPropagation();
@@ -905,7 +977,7 @@ export default function Confirmations() {
             </Card>
           ))}
         </div>
-      ) : sortedBookings.length === 0 ? (
+      ) : displayBookings.length === 0 && !isStreaming ? (
         <Card>
           <CardContent className="p-8 text-center">
             <Calendar className="h-12 w-12 text-muted-foreground mx-auto mb-4" />
@@ -917,7 +989,18 @@ export default function Confirmations() {
         </Card>
       ) : (
         <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
-          {sortedBookings.map((booking) => {
+          {/* Показываем индикатор стриминга */}
+          {isStreaming && (
+            <Card className="border-primary/50 bg-primary/5 animate-pulse">
+              <CardContent className="p-4 flex items-center justify-center gap-2">
+                <RefreshCw className="h-4 w-4 animate-spin text-primary" />
+                <span className="text-sm text-primary font-medium">
+                  Загружено: {streamingBookings.length} записей...
+                </span>
+              </CardContent>
+            </Card>
+          )}
+          {displayBookings.map((booking, index) => {
             const status = getStatus(booking);
             const statusInfo = getStatusBadgeVariant(status);
             const StatusIcon = statusInfo.icon;
@@ -932,8 +1015,10 @@ export default function Confirmations() {
                 key={booking.id}
                 className={cn(
                   "cursor-pointer transition-all hover:shadow-md border-2",
-                  getConfirmationColor(status)
+                  getConfirmationColor(status),
+                  isStreaming && "animate-in fade-in-0 slide-in-from-bottom-2 duration-300"
                 )}
+                style={isStreaming ? { animationDelay: `${Math.min(index * 20, 500)}ms` } : undefined}
                 onClick={() => setSelectedBooking(booking)}
                 data-testid={`card-booking-${booking.id}`}
               >

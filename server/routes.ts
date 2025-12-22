@@ -152,16 +152,27 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
       console.log(`[API] Starting load for range ${start_date} to ${end_date}, companyId: ${companyId || 'default'}...`);
 
-      // Callback для отправки прогресса
-      const sendProgress = (data: { loaded: number; total: number; percentage: number; currentPage: number }) => {
-        const message = {
+      // Callback для отправки прогресса и данных
+      const sendProgress = (data: { loaded: number; total: number; percentage: number; currentPage: number; batchRecords?: any[] }) => {
+        // Отправляем прогресс
+        const progressMessage = {
           type: 'progress',
           loaded: data.loaded,
           total: data.total,
           percentage: data.percentage,
           currentPage: data.currentPage,
         };
-        res.write(`data: ${JSON.stringify(message)}\n\n`);
+        res.write(`data: ${JSON.stringify(progressMessage)}\n\n`);
+        
+        // Отправляем загруженные записи если есть
+        if (data.batchRecords && data.batchRecords.length > 0) {
+          const batchMessage = {
+            type: 'batch',
+            records: data.batchRecords,
+            count: data.batchRecords.length,
+          };
+          res.write(`data: ${JSON.stringify(batchMessage)}\n\n`);
+        }
       };
 
       try {
@@ -224,7 +235,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
       console.log(`[API Multi-Branch] Starting load for ALL branches: ${start_date} to ${end_date}`);
 
-      // Callback для отправки прогресса (расширенный для мульти-филиального режима)
+      // Callback для отправки прогресса и данных (расширенный для мульти-филиального режима)
       const sendProgress = (data: { 
         currentBranch: string;
         branchIndex: number;
@@ -234,8 +245,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
         percentage: number; 
         currentPage: number;
         overallLoaded: number;
+        batchRecords?: any[];
       }) => {
-        const message = {
+        // Отправляем прогресс
+        const progressMessage = {
           type: 'progress',
           currentBranch: data.currentBranch,
           branchIndex: data.branchIndex,
@@ -246,7 +259,18 @@ export async function registerRoutes(app: Express): Promise<Server> {
           currentPage: data.currentPage,
           overallLoaded: data.overallLoaded,
         };
-        res.write(`data: ${JSON.stringify(message)}\n\n`);
+        res.write(`data: ${JSON.stringify(progressMessage)}\n\n`);
+        
+        // Отправляем загруженные записи если есть
+        if (data.batchRecords && data.batchRecords.length > 0) {
+          const batchMessage = {
+            type: 'batch',
+            records: data.batchRecords,
+            count: data.batchRecords.length,
+            currentBranch: data.currentBranch,
+          };
+          res.write(`data: ${JSON.stringify(batchMessage)}\n\n`);
+        }
       };
 
       try {
