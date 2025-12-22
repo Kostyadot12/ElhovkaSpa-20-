@@ -422,16 +422,31 @@ export class DbStorage implements IStorage {
       const phoneNormalized = normalizePhone(clientPhone);
       if (!phoneNormalized) continue;
       
+      const clientName = bookingRecord.client?.name || bookingRecord.clients?.[0]?.name || 'Неизвестный';
+      const clientEmail = bookingRecord.client?.email || bookingRecord.clients?.[0]?.email;
+      const yclientsClientId = bookingRecord.client?.id || bookingRecord.clients?.[0]?.id;
+      
       if (!clientsToProcess.has(phoneNormalized)) {
         clientsToProcess.set(phoneNormalized, {
           phoneRaw: clientPhone,
-          name: bookingRecord.client?.name || bookingRecord.clients?.[0]?.name || 'Неизвестный',
-          email: bookingRecord.client?.email || bookingRecord.clients?.[0]?.email,
-          yclientsClientId: bookingRecord.client?.id || bookingRecord.clients?.[0]?.id,
+          name: clientName,
+          email: clientEmail,
+          yclientsClientId: yclientsClientId,
           bookingIds: [bookingRecord.id],
         });
       } else {
-        clientsToProcess.get(phoneNormalized)!.bookingIds.push(bookingRecord.id);
+        const existing = clientsToProcess.get(phoneNormalized)!;
+        existing.bookingIds.push(bookingRecord.id);
+        // Обновляем данные клиента на более свежие (последняя запись имеет приоритет)
+        if (clientName && clientName !== 'Неизвестный') {
+          existing.name = clientName;
+        }
+        if (clientEmail) {
+          existing.email = clientEmail;
+        }
+        if (yclientsClientId) {
+          existing.yclientsClientId = yclientsClientId;
+        }
       }
     }
     
@@ -450,7 +465,7 @@ export class DbStorage implements IStorage {
           .set({ localClientId: client.id })
           .where(inArray(bookings.id, clientData.bookingIds));
       } catch (e) {
-        // Игнорируем ошибки
+        console.error(`[Storage] Failed to link client ${phoneNormalized} to ${clientData.bookingIds.length} bookings:`, e);
       }
     }
 
