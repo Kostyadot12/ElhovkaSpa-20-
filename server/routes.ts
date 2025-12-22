@@ -1176,6 +1176,113 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  // ============ Clients API ============
+  
+  // Get all clients with search and pagination
+  app.get("/api/clients", async (req, res) => {
+    try {
+      const { search, limit, offset } = req.query;
+      
+      const clients = await storage.getClients({
+        search: search as string | undefined,
+        limit: limit ? parseInt(limit as string) : 100,
+        offset: offset ? parseInt(offset as string) : 0,
+      });
+      
+      res.json({
+        success: true,
+        data: clients,
+      });
+    } catch (error: any) {
+      console.error("Error in /api/clients:", error);
+      res.status(500).json({
+        success: false,
+        message: error.message || "Failed to get clients",
+      });
+    }
+  });
+
+  // Get client by ID with bookings
+  app.get("/api/clients/:id", async (req, res) => {
+    try {
+      const id = parseInt(req.params.id);
+      
+      if (isNaN(id)) {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid client ID",
+        });
+      }
+      
+      const result = await storage.getClientWithBookings(id);
+      
+      if (!result) {
+        return res.status(404).json({
+          success: false,
+          message: "Client not found",
+        });
+      }
+      
+      res.json({
+        success: true,
+        data: result,
+      });
+    } catch (error: any) {
+      console.error("Error in /api/clients/:id:", error);
+      res.status(500).json({
+        success: false,
+        message: error.message || "Failed to get client",
+      });
+    }
+  });
+
+  // Migrate clients from existing bookings
+  app.post("/api/clients/migrate", async (req, res) => {
+    try {
+      const result = await storage.migrateClientsFromBookings();
+      
+      res.json({
+        success: true,
+        message: `Migration completed: ${result.created} clients created, ${result.updated} already existed`,
+        data: result,
+      });
+    } catch (error: any) {
+      console.error("Error in /api/clients/migrate:", error);
+      res.status(500).json({
+        success: false,
+        message: error.message || "Failed to migrate clients",
+      });
+    }
+  });
+
+  // Update client statistics
+  app.post("/api/clients/:id/update-stats", async (req, res) => {
+    try {
+      const id = parseInt(req.params.id);
+      
+      if (isNaN(id)) {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid client ID",
+        });
+      }
+      
+      await storage.updateClientStats(id);
+      const client = await storage.getClientById(id);
+      
+      res.json({
+        success: true,
+        data: client,
+      });
+    } catch (error: any) {
+      console.error("Error in /api/clients/:id/update-stats:", error);
+      res.status(500).json({
+        success: false,
+        message: error.message || "Failed to update client stats",
+      });
+    }
+  });
+
   // ============ SMS Templates API ============
   
   // Get all SMS templates

@@ -1,4 +1,4 @@
-import { Calendar, Settings, CheckCircle2, MessageSquare, ThumbsUp, FileText, ArrowRightLeft, Ban } from "lucide-react";
+import { Calendar, Settings, CheckCircle2, MessageSquare, ThumbsUp, FileText, ArrowRightLeft, Ban, Users } from "lucide-react";
 import {
   Sidebar,
   SidebarContent,
@@ -35,6 +35,11 @@ const menuItems = [
     title: "Отмены",
     url: "/cancellations",
     icon: Ban,
+  },
+  {
+    title: "Клиенты",
+    url: "/clients",
+    icon: Users,
   },
   {
     title: "Мониторинг SMS",

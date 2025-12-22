@@ -21,6 +21,8 @@ import {
   type InsertLocalConfirmation,
   type SmsAutoReplyTemplate,
   type InsertSmsAutoReplyTemplate,
+  type LocalClient,
+  type InsertClient,
   bookings,
   goodsTransactions,
   sales,
@@ -29,7 +31,8 @@ import {
   smsTemplates,
   smsMessages,
   localConfirmations,
-  smsAutoReplyTemplates
+  smsAutoReplyTemplates,
+  clients
 } from "@shared/schema";
 
 // Configure WebSocket for Neon
@@ -123,6 +126,15 @@ export interface IStorage {
   getSmsAutoReplyTemplates(): Promise<SmsAutoReplyTemplate[]>;
   getSmsAutoReplyByCompanyAndAction(companyId: number, action: string): Promise<SmsAutoReplyTemplate | undefined>;
   upsertSmsAutoReplyTemplate(data: InsertSmsAutoReplyTemplate): Promise<SmsAutoReplyTemplate>;
+  
+  // Client methods
+  getClients(filters?: { search?: string; limit?: number; offset?: number }): Promise<LocalClient[]>;
+  getClientById(id: number): Promise<LocalClient | undefined>;
+  getClientByPhone(phoneNormalized: string): Promise<LocalClient | undefined>;
+  upsertClient(data: { phoneRaw: string; name: string; email?: string; yclientsClientId?: number }): Promise<LocalClient>;
+  updateClientStats(clientId: number): Promise<void>;
+  migrateClientsFromBookings(): Promise<{ created: number; updated: number }>;
+  getClientWithBookings(clientId: number): Promise<{ client: LocalClient; bookings: Booking[] } | undefined>;
 }
 
 // Helper function to convert datetime to unix timestamp
@@ -133,6 +145,34 @@ function convertToTimestamp(value: any): number {
     return timestamp;
   }
   return 0;
+}
+
+// Нормализация телефона к формату +7XXXXXXXXXX
+export function normalizePhone(phone: string | undefined | null): string | null {
+  if (!phone) return null;
+  
+  // Убираем всё кроме цифр
+  let digits = phone.replace(/\D/g, '');
+  
+  if (digits.length === 0) return null;
+  
+  // Обработка российских номеров
+  // 8XXXXXXXXXX -> 7XXXXXXXXXX
+  if (digits.length === 11 && digits.startsWith('8')) {
+    digits = '7' + digits.slice(1);
+  }
+  
+  // XXXXXXXXXX (10 цифр) -> 7XXXXXXXXXX
+  if (digits.length === 10) {
+    digits = '7' + digits;
+  }
+  
+  // Проверка валидности
+  if (digits.length !== 11) {
+    return null; // Невалидный номер
+  }
+  
+  return '+' + digits;
 }
 
 // Helper function to parse goods_transactions from booking record
@@ -232,12 +272,34 @@ export class DbStorage implements IStorage {
   }
 
   async upsertBooking(bookingRecord: BookingRecord): Promise<Booking> {
+    // Получаем/создаём клиента по телефону
+    let localClientId: number | null = null;
+    const clientPhone = bookingRecord.client?.phone || bookingRecord.clients?.[0]?.phone;
+    const clientName = bookingRecord.client?.name || bookingRecord.clients?.[0]?.name;
+    const clientEmail = bookingRecord.client?.email || bookingRecord.clients?.[0]?.email;
+    const yclientsClientId = bookingRecord.client?.id || bookingRecord.clients?.[0]?.id;
+    
+    if (clientPhone) {
+      try {
+        const client = await this.upsertClient({
+          phoneRaw: clientPhone,
+          name: clientName || 'Неизвестный',
+          email: clientEmail,
+          yclientsClientId: yclientsClientId,
+        });
+        localClientId = client.id;
+      } catch (e) {
+        // Игнорируем ошибки - запись сохраняется без привязки к клиенту
+      }
+    }
+    
     const bookingData = {
       id: bookingRecord.id,
       companyId: bookingRecord.company_id,
       staffId: bookingRecord.staff_id,
       createdUserId: bookingRecord.created_user_id || null,
       clientId: bookingRecord.client?.id || bookingRecord.clients?.[0]?.id || null,
+      localClientId: localClientId,
       visitId: bookingRecord.visit_id || null,
       datetime: convertToTimestamp(bookingRecord.datetime),
       date: convertToTimestamp(bookingRecord.date),
@@ -347,6 +409,49 @@ export class DbStorage implements IStorage {
     // Save all transactions in one batch
     if (allTransactions.length > 0) {
       await this.upsertGoodsTransactions(allTransactions);
+    }
+
+    // Создаём/обновляем клиентов и связываем с записями
+    // Собираем уникальные телефоны из загруженных записей
+    const clientsToProcess = new Map<string, { phoneRaw: string; name: string; email?: string; yclientsClientId?: number; bookingIds: number[] }>();
+    
+    for (const bookingRecord of bookingRecords) {
+      const clientPhone = bookingRecord.client?.phone || bookingRecord.clients?.[0]?.phone;
+      if (!clientPhone) continue;
+      
+      const phoneNormalized = normalizePhone(clientPhone);
+      if (!phoneNormalized) continue;
+      
+      if (!clientsToProcess.has(phoneNormalized)) {
+        clientsToProcess.set(phoneNormalized, {
+          phoneRaw: clientPhone,
+          name: bookingRecord.client?.name || bookingRecord.clients?.[0]?.name || 'Неизвестный',
+          email: bookingRecord.client?.email || bookingRecord.clients?.[0]?.email,
+          yclientsClientId: bookingRecord.client?.id || bookingRecord.clients?.[0]?.id,
+          bookingIds: [bookingRecord.id],
+        });
+      } else {
+        clientsToProcess.get(phoneNormalized)!.bookingIds.push(bookingRecord.id);
+      }
+    }
+    
+    // Создаём/обновляем клиентов и обновляем записи
+    for (const [phoneNormalized, clientData] of Array.from(clientsToProcess.entries())) {
+      try {
+        const client = await this.upsertClient({
+          phoneRaw: clientData.phoneRaw,
+          name: clientData.name,
+          email: clientData.email,
+          yclientsClientId: clientData.yclientsClientId,
+        });
+        
+        // Обновляем local_client_id в записях
+        await db.update(bookings)
+          .set({ localClientId: client.id })
+          .where(inArray(bookings.id, clientData.bookingIds));
+      } catch (e) {
+        // Игнорируем ошибки
+      }
     }
 
     return results;
@@ -1009,6 +1114,209 @@ export class DbStorage implements IStorage {
         .returning();
       return result[0];
     }
+  }
+
+  // Client methods
+  async getClients(filters?: { search?: string; limit?: number; offset?: number }): Promise<LocalClient[]> {
+    const limit = filters?.limit || 100;
+    const offset = filters?.offset || 0;
+    
+    if (filters?.search) {
+      const searchTerm = `%${filters.search}%`;
+      return db.select().from(clients)
+        .where(or(
+          sql`${clients.name} ILIKE ${searchTerm}`,
+          sql`${clients.phoneNormalized} ILIKE ${searchTerm}`,
+          sql`${clients.phoneRaw} ILIKE ${searchTerm}`
+        ))
+        .orderBy(desc(clients.lastSeenAt))
+        .limit(limit)
+        .offset(offset);
+    }
+    
+    return db.select().from(clients)
+      .orderBy(desc(clients.lastSeenAt))
+      .limit(limit)
+      .offset(offset);
+  }
+
+  async getClientById(id: number): Promise<LocalClient | undefined> {
+    const result = await db.select().from(clients).where(eq(clients.id, id)).limit(1);
+    return result[0];
+  }
+
+  async getClientByPhone(phoneNormalized: string): Promise<LocalClient | undefined> {
+    const result = await db.select().from(clients)
+      .where(eq(clients.phoneNormalized, phoneNormalized))
+      .limit(1);
+    return result[0];
+  }
+
+  async upsertClient(data: { phoneRaw: string; name: string; email?: string; yclientsClientId?: number }): Promise<LocalClient> {
+    const phoneNormalized = normalizePhone(data.phoneRaw);
+    if (!phoneNormalized) {
+      throw new Error(`Invalid phone number: ${data.phoneRaw}`);
+    }
+    
+    const existing = await this.getClientByPhone(phoneNormalized);
+    
+    if (existing) {
+      // Обновляем существующего клиента
+      const result = await db.update(clients)
+        .set({
+          name: data.name || existing.name,
+          email: data.email || existing.email,
+          yclientsClientId: data.yclientsClientId || existing.yclientsClientId,
+          lastSeenAt: new Date(),
+          updatedAt: new Date(),
+        })
+        .where(eq(clients.id, existing.id))
+        .returning();
+      return result[0];
+    } else {
+      // Создаём нового клиента
+      const result = await db.insert(clients)
+        .values({
+          phoneNormalized,
+          phoneRaw: data.phoneRaw,
+          name: data.name || 'Неизвестный',
+          email: data.email || null,
+          yclientsClientId: data.yclientsClientId || null,
+          totalBookings: 0,
+          attendedBookings: 0,
+          noShowBookings: 0,
+          confirmedBookings: 0,
+          cancelledBookings: 0,
+          firstSeenAt: new Date(),
+          lastSeenAt: new Date(),
+        })
+        .returning();
+      return result[0];
+    }
+  }
+
+  async updateClientStats(clientId: number): Promise<void> {
+    // Подсчёт статистики из bookings
+    const statsQuery = await pool.query(`
+      SELECT
+        COUNT(*) as total,
+        COUNT(CASE WHEN attendance = 1 THEN 1 END) as attended,
+        COUNT(CASE WHEN attendance = -1 THEN 1 END) as no_show,
+        COUNT(CASE WHEN attendance = 2 THEN 1 END) as confirmed,
+        COUNT(CASE WHEN deleted = true THEN 1 END) as cancelled
+      FROM bookings
+      WHERE local_client_id = $1
+    `, [clientId]);
+    
+    const stats = statsQuery.rows[0];
+    
+    await db.update(clients)
+      .set({
+        totalBookings: parseInt(stats.total) || 0,
+        attendedBookings: parseInt(stats.attended) || 0,
+        noShowBookings: parseInt(stats.no_show) || 0,
+        confirmedBookings: parseInt(stats.confirmed) || 0,
+        cancelledBookings: parseInt(stats.cancelled) || 0,
+        updatedAt: new Date(),
+      })
+      .where(eq(clients.id, clientId));
+  }
+
+  async migrateClientsFromBookings(): Promise<{ created: number; updated: number }> {
+    console.log('[Migration] Starting client migration from bookings...');
+    
+    // Получаем уникальные телефоны из bookings
+    const phonesQuery = await pool.query(`
+      SELECT DISTINCT 
+        full_data->'client'->>'phone' as phone,
+        full_data->'client'->>'name' as name,
+        full_data->'client'->>'email' as email,
+        (full_data->'client'->>'id')::int as yclients_id
+      FROM bookings
+      WHERE full_data->'client'->>'phone' IS NOT NULL
+        AND full_data->'client'->>'phone' != ''
+      UNION
+      SELECT DISTINCT 
+        full_data->'clients'->0->>'phone' as phone,
+        full_data->'clients'->0->>'name' as name,
+        full_data->'clients'->0->>'email' as email,
+        (full_data->'clients'->0->>'id')::int as yclients_id
+      FROM bookings
+      WHERE full_data->'clients'->0->>'phone' IS NOT NULL
+        AND full_data->'clients'->0->>'phone' != ''
+    `);
+    
+    let created = 0;
+    let updated = 0;
+    
+    for (const row of phonesQuery.rows) {
+      if (!row.phone) continue;
+      
+      const phoneNormalized = normalizePhone(row.phone);
+      if (!phoneNormalized) continue;
+      
+      try {
+        const existing = await this.getClientByPhone(phoneNormalized);
+        if (existing) {
+          updated++;
+        } else {
+          await this.upsertClient({
+            phoneRaw: row.phone,
+            name: row.name || 'Неизвестный',
+            email: row.email || undefined,
+            yclientsClientId: row.yclients_id || undefined,
+          });
+          created++;
+        }
+      } catch (e) {
+        // Игнорируем ошибки дублирования
+      }
+    }
+    
+    // Обновляем local_client_id в bookings
+    console.log('[Migration] Linking bookings to clients...');
+    await pool.query(`
+      UPDATE bookings b
+      SET local_client_id = c.id
+      FROM clients c
+      WHERE (
+        regexp_replace(COALESCE(b.full_data->'client'->>'phone', b.full_data->'clients'->0->>'phone', ''), '[^0-9]', '', 'g') != ''
+      )
+      AND c.phone_normalized = (
+        CASE 
+          WHEN LENGTH(regexp_replace(COALESCE(b.full_data->'client'->>'phone', b.full_data->'clients'->0->>'phone', ''), '[^0-9]', '', 'g')) = 11 
+               AND regexp_replace(COALESCE(b.full_data->'client'->>'phone', b.full_data->'clients'->0->>'phone', ''), '[^0-9]', '', 'g') LIKE '8%'
+          THEN '+7' || SUBSTRING(regexp_replace(COALESCE(b.full_data->'client'->>'phone', b.full_data->'clients'->0->>'phone', ''), '[^0-9]', '', 'g'), 2)
+          WHEN LENGTH(regexp_replace(COALESCE(b.full_data->'client'->>'phone', b.full_data->'clients'->0->>'phone', ''), '[^0-9]', '', 'g')) = 10
+          THEN '+7' || regexp_replace(COALESCE(b.full_data->'client'->>'phone', b.full_data->'clients'->0->>'phone', ''), '[^0-9]', '', 'g')
+          WHEN LENGTH(regexp_replace(COALESCE(b.full_data->'client'->>'phone', b.full_data->'clients'->0->>'phone', ''), '[^0-9]', '', 'g')) = 11
+          THEN '+' || regexp_replace(COALESCE(b.full_data->'client'->>'phone', b.full_data->'clients'->0->>'phone', ''), '[^0-9]', '', 'g')
+          ELSE NULL
+        END
+      )
+      AND b.local_client_id IS NULL
+    `);
+    
+    // Обновляем статистику для всех клиентов
+    console.log('[Migration] Updating client statistics...');
+    const allClients = await db.select({ id: clients.id }).from(clients);
+    for (const client of allClients) {
+      await this.updateClientStats(client.id);
+    }
+    
+    console.log(`[Migration] Completed: ${created} created, ${updated} existing`);
+    return { created, updated };
+  }
+
+  async getClientWithBookings(clientId: number): Promise<{ client: LocalClient; bookings: Booking[] } | undefined> {
+    const client = await this.getClientById(clientId);
+    if (!client) return undefined;
+    
+    const clientBookings = await db.select().from(bookings)
+      .where(eq(bookings.localClientId, clientId))
+      .orderBy(desc(bookings.datetime));
+    
+    return { client, bookings: clientBookings };
   }
 }
 

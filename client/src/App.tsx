@@ -12,6 +12,7 @@ import Confirmations from "@/pages/confirmations";
 import Successful from "@/pages/successful";
 import Transfers from "@/pages/transfers";
 import Cancellations from "@/pages/cancellations";
+import Clients from "@/pages/clients";
 import SmsMonitoring from "@/pages/sms-monitoring";
 import SmsSettings from "@/pages/sms-settings";
 import NotFound from "@/pages/not-found";
@@ -23,6 +24,7 @@ function Router() {
       <Route path="/successful" component={Successful} />
       <Route path="/transfers" component={Transfers} />
       <Route path="/cancellations" component={Cancellations} />
+      <Route path="/clients" component={Clients} />
       <Route path="/sms-monitoring" component={SmsMonitoring} />
       <Route path="/sms-settings" component={SmsSettings} />
       <Route component={NotFound} />

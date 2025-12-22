@@ -46,6 +46,15 @@ The application employs a modular, component-based architecture, ensuring a clea
 - **Multi-Timezone Support**: Branches operate in different timezones. `timezone_offset` field in companies table stores UTC offset (default 3 = Moscow/SPb/Kazan/Tver, 5 = Ufa). When updating booking status via YClients API, the system converts Unix timestamps to local datetime strings using the branch-specific timezone offset.
 - **Confirmation Tracking**: Dedicated `/confirmations` page helps operators track which clients have confirmed their appointments. Features color-coded booking cards (yellow=waiting, green=confirmed/attended, red=no-show), DateRangeSelector defaulting to today, statistics cards showing total/waiting/confirmed/no-show counts and confirmation rate. Click on any card opens BookingDetailDialog with full details. Cards sorted by status priority (waiting first) then by datetime. Includes branch filter selector and manual "Загрузить с API" button for loading data from all branches or selected branch with SSE progress indicator.
 - **Booking Status Management**: BookingDetailDialog includes action buttons for operators: "Подтвердил" (set status to confirmed, attendance=2), "Не придёт" (set status to no-show, attendance=-1), and "Перенести" (reschedule to new date/time). Uses PUT `/api/bookings/:id/status` and PUT `/api/bookings/:id/reschedule` endpoints which update YClients API directly and sync changes to local database.
+- **Client Management (NEW)**: Dedicated `/clients` page for viewing and managing client database. Features include:
+  - **Client Entity**: Local `clients` table with `phone_normalized` (unique, +7XXXXXXXXXX format), `phone_raw`, `yclients_client_id`, `name`, `email`, and cached statistics (`total_bookings`, `attended_bookings`, `no_show_bookings`, `confirmed_bookings`, `cancelled_bookings`).
+  - **Phone Normalization**: `normalizePhone()` function converts various Russian phone formats (8XXXXXXXXXX, XXXXXXXXXX, +7XXXXXXXXXX) to unified +7XXXXXXXXXX format.
+  - **Automatic Client Creation**: When bookings are loaded from API, clients are automatically created/updated based on phone number. Each booking gets linked to its client via `local_client_id` FK.
+  - **Migration Tool**: Button "Миграция из записей" populates clients table from existing bookings data.
+  - **Client Statistics**: Each client shows total bookings, attended count, no-show count, and date of first/last visit.
+  - **Client Detail Dialog**: Click on client shows booking history with status badges.
+  - **Search**: Filter clients by name or phone number.
+  - **API Endpoints**: `/api/clients` (list with search/pagination), `/api/clients/:id` (detail with bookings), `/api/clients/migrate` (populate from bookings).
 
 ## External Dependencies
 - **YClients REST API**: For booking, staff, service, and transaction data.

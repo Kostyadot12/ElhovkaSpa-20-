@@ -9,7 +9,8 @@ export const bookings = pgTable("bookings", {
   companyId: integer("company_id").notNull(),
   staffId: integer("staff_id").notNull(), // Мастер, оказывающий услугу
   createdUserId: integer("created_user_id"), // Администратор, создавший/изменивший запись
-  clientId: integer("client_id"),
+  clientId: integer("client_id"), // YClients client ID
+  localClientId: integer("local_client_id"), // FK на локальную таблицу clients
   visitId: varchar("visit_id"),
   datetime: integer("datetime").notNull(),
   date: integer("date").notNull(),
@@ -395,6 +396,40 @@ export function getPaymentTypeLabel(type: PaymentType): string {
   };
   return labels[type];
 }
+
+// Clients (локальная сущность для отслеживания клиентов)
+export const clients = pgTable("clients", {
+  id: serial("id").primaryKey(),
+  phoneNormalized: varchar("phone_normalized", { length: 20 }).notNull().unique(), // +7XXXXXXXXXX формат
+  phoneRaw: text("phone_raw"), // Оригинальный телефон из API
+  yclientsClientId: integer("yclients_client_id"), // ID клиента в YClients (nullable)
+  name: text("name").notNull(),
+  email: text("email"),
+  
+  // Статистика (кешированная для быстрого отображения)
+  totalBookings: integer("total_bookings").default(0),
+  attendedBookings: integer("attended_bookings").default(0), // Пришел
+  noShowBookings: integer("no_show_bookings").default(0), // Не пришел
+  confirmedBookings: integer("confirmed_bookings").default(0), // Подтвердил
+  cancelledBookings: integer("cancelled_bookings").default(0), // Отменил
+  
+  // Даты
+  firstSeenAt: timestamp("first_seen_at").defaultNow().notNull(),
+  lastSeenAt: timestamp("last_seen_at").defaultNow().notNull(),
+  
+  // Timestamps
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+export const insertClientSchema = createInsertSchema(clients).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+});
+
+export type InsertClient = z.infer<typeof insertClientSchema>;
+export type LocalClient = typeof clients.$inferSelect;
 
 // Users (keep for potential future auth)
 export const users = pgTable("users", {
