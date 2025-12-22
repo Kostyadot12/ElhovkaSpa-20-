@@ -144,10 +144,14 @@ export async function registerRoutes(app: Express): Promise<Server> {
       // Конвертируем company_id в число если передан
       const companyId = company_id ? parseInt(company_id, 10) : undefined;
 
-      // Настроим SSE заголовки
+      // Настроим SSE заголовки с отключением буферизации
       res.setHeader('Content-Type', 'text/event-stream');
-      res.setHeader('Cache-Control', 'no-cache');
+      res.setHeader('Cache-Control', 'no-cache, no-transform');
       res.setHeader('Connection', 'keep-alive');
+      res.setHeader('X-Accel-Buffering', 'no'); // Nginx
+      res.setHeader('Transfer-Encoding', 'chunked');
+      // Отключаем gzip сжатие для SSE
+      res.setHeader('Content-Encoding', 'identity');
       res.flushHeaders();
 
       console.log(`[API] Starting load for range ${start_date} to ${end_date}, companyId: ${companyId || 'default'}...`);
@@ -234,10 +238,13 @@ export async function registerRoutes(app: Express): Promise<Server> {
         });
       }
 
-      // Настроим SSE заголовки
+      // Настроим SSE заголовки с отключением буферизации
       res.setHeader('Content-Type', 'text/event-stream');
-      res.setHeader('Cache-Control', 'no-cache');
+      res.setHeader('Cache-Control', 'no-cache, no-transform');
       res.setHeader('Connection', 'keep-alive');
+      res.setHeader('X-Accel-Buffering', 'no'); // Nginx
+      res.setHeader('Transfer-Encoding', 'chunked');
+      res.setHeader('Content-Encoding', 'identity');
       res.flushHeaders();
 
       console.log(`[API Multi-Branch] Starting load for ALL branches: ${start_date} to ${end_date}`);
