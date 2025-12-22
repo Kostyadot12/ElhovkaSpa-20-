@@ -1202,6 +1202,23 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   // ============ Clients API ============
   
+  // Get clients statistics (total counts across all clients)
+  app.get("/api/clients/stats", async (req, res) => {
+    try {
+      const stats = await storage.getClientsStats();
+      res.json({
+        success: true,
+        data: stats,
+      });
+    } catch (error: any) {
+      console.error("Error in /api/clients/stats:", error);
+      res.status(500).json({
+        success: false,
+        message: error.message || "Failed to get clients stats",
+      });
+    }
+  });
+
   // Get all clients with search and pagination
   app.get("/api/clients", async (req, res) => {
     try {

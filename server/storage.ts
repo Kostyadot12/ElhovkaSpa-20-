@@ -1132,6 +1132,29 @@ export class DbStorage implements IStorage {
   }
 
   // Client methods
+  async getClientsStats(): Promise<{
+    totalClients: number;
+    totalBookings: number;
+    totalAttended: number;
+    totalNoShow: number;
+  }> {
+    const result = await pool.query(`
+      SELECT 
+        COUNT(*) as total_clients,
+        COALESCE(SUM(total_bookings), 0) as total_bookings,
+        COALESCE(SUM(attended_bookings), 0) as total_attended,
+        COALESCE(SUM(no_show_bookings), 0) as total_no_show
+      FROM clients
+    `);
+    const row = result.rows[0];
+    return {
+      totalClients: parseInt(row.total_clients) || 0,
+      totalBookings: parseInt(row.total_bookings) || 0,
+      totalAttended: parseInt(row.total_attended) || 0,
+      totalNoShow: parseInt(row.total_no_show) || 0,
+    };
+  }
+
   async getClients(filters?: { search?: string; limit?: number; offset?: number }): Promise<LocalClient[]> {
     const limit = filters?.limit || 100;
     const offset = filters?.offset || 0;

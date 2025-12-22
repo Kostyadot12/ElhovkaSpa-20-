@@ -37,6 +37,16 @@ interface ClientsResponse {
   data: LocalClient[];
 }
 
+interface ClientsStatsResponse {
+  success: boolean;
+  data: {
+    totalClients: number;
+    totalBookings: number;
+    totalAttended: number;
+    totalNoShow: number;
+  };
+}
+
 interface ClientWithBookings {
   client: LocalClient;
   bookings: any[];
@@ -75,6 +85,11 @@ export default function ClientsPage() {
     return () => clearTimeout(timer);
   }, [searchQuery]);
 
+  // Query для статистики (общие цифры по всем клиентам)
+  const { data: statsResponse } = useQuery<ClientsStatsResponse>({
+    queryKey: ['/api/clients/stats'],
+  });
+
   const { data: clientsResponse, isLoading, error } = useQuery<ClientsResponse>({
     queryKey: ['/api/clients', debouncedSearch],
     queryFn: async () => {
@@ -108,6 +123,7 @@ export default function ClientsPage() {
         description: data.message || `Создано: ${data.data?.created || 0}, уже было: ${data.data?.updated || 0}`,
       });
       queryClient.invalidateQueries({ queryKey: ['/api/clients'] });
+      queryClient.invalidateQueries({ queryKey: ['/api/clients/stats'] });
     },
     onError: (error: any) => {
       toast({
@@ -119,11 +135,13 @@ export default function ClientsPage() {
   });
 
   const clients = clientsResponse?.data || [];
+  const stats = statsResponse?.data;
   
-  const totalClients = clients.length;
-  const totalBookings = clients.reduce((sum, c) => sum + c.totalBookings, 0);
-  const totalAttended = clients.reduce((sum, c) => sum + c.attendedBookings, 0);
-  const totalNoShow = clients.reduce((sum, c) => sum + c.noShowBookings, 0);
+  // Используем общую статистику по ВСЕМ клиентам (не только отображаемым)
+  const totalClients = stats?.totalClients ?? clients.length;
+  const totalBookings = stats?.totalBookings ?? clients.reduce((sum, c) => sum + c.totalBookings, 0);
+  const totalAttended = stats?.totalAttended ?? clients.reduce((sum, c) => sum + c.attendedBookings, 0);
+  const totalNoShow = stats?.totalNoShow ?? clients.reduce((sum, c) => sum + c.noShowBookings, 0);
 
   if (isLoading) {
     return (
