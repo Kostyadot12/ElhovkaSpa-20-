@@ -98,8 +98,16 @@ export default function Confirmations() {
   const [isSendingQuickSms, setIsSendingQuickSms] = useState(false);
   const { toast } = useToast();
 
-  const openClientChat = (phone: string) => {
-    navigate(`/sms-monitoring?phone=${encodeURIComponent(phone)}`);
+  // Состояние для диалога чата с клиентом
+  const [chatDialogOpen, setChatDialogOpen] = useState(false);
+  const [chatPhone, setChatPhone] = useState("");
+  const [chatClientName, setChatClientName] = useState("");
+  const [chatMessage, setChatMessage] = useState("");
+
+  const openClientChat = (phone: string, clientName?: string) => {
+    setChatPhone(phone);
+    setChatClientName(clientName || "Клиент");
+    setChatDialogOpen(true);
   };
 
   const { startDate, endDate } = getDateRangeTimestamps(dateRange);
@@ -263,6 +271,59 @@ export default function Confirmations() {
 
   // Cooldown period for SMS resend (2 hours in ms)
   const SMS_COOLDOWN_MS = 2 * 60 * 60 * 1000;
+
+  // Query для загрузки сообщений чата с клиентом
+  const { data: chatMessagesResponse, isLoading: isLoadingChatMessages } = useQuery<{
+    success: boolean;
+    data: Array<{
+      id: number;
+      phone: string;
+      message: string;
+      direction: 'outgoing' | 'incoming';
+      status: string;
+      createdAt: string;
+    }>;
+  }>({
+    queryKey: ['/api/sms/messages', chatPhone],
+    queryFn: async () => {
+      const response = await fetch(`/api/sms/messages?phone=${encodeURIComponent(chatPhone)}`);
+      return response.json();
+    },
+    enabled: chatDialogOpen && !!chatPhone,
+    refetchInterval: chatDialogOpen ? 5000 : false, // Авто-обновление каждые 5 секунд когда диалог открыт
+  });
+  const chatMessages = chatMessagesResponse?.data || [];
+
+  // Mutation для отправки сообщения из чата
+  const sendChatMessageMutation = useMutation({
+    mutationFn: async () => {
+      const response = await apiRequest('POST', '/api/sms/send', {
+        phone: chatPhone,
+        message: chatMessage,
+        clientName: chatClientName,
+      });
+      return response.json();
+    },
+    onSuccess: (result) => {
+      if (result.success) {
+        setChatMessage("");
+        queryClient.invalidateQueries({ queryKey: ['/api/sms/messages', chatPhone] });
+        toast({
+          title: "Сообщение отправлено",
+          description: result.testMode ? "Тестовый режим" : "SMS отправлена успешно",
+        });
+      } else {
+        throw new Error(result.error || "Ошибка отправки");
+      }
+    },
+    onError: (error: Error) => {
+      toast({
+        title: "Ошибка",
+        description: error.message,
+        variant: "destructive",
+      });
+    },
+  });
 
   // State for SMS confirmation dialog
   const [confirmSmsDialogOpen, setConfirmSmsDialogOpen] = useState(false);
@@ -1105,7 +1166,7 @@ export default function Confirmations() {
                               variant="ghost"
                               onClick={(e) => {
                                 e.stopPropagation();
-                                openClientChat(clientPhone);
+                                openClientChat(clientPhone, clientName);
                               }}
                               data-testid={`button-chat-${booking.id}`}
                             >
@@ -1141,7 +1202,7 @@ export default function Confirmations() {
                             variant="ghost"
                             onClick={(e) => {
                               e.stopPropagation();
-                              openClientChat(clientPhone);
+                              openClientChat(clientPhone, clientName);
                             }}
                             data-testid={`button-chat-${booking.id}`}
                           >
@@ -1521,6 +1582,90 @@ export default function Confirmations() {
               )}
             </Button>
           </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Диалог чата с клиентом */}
+      <Dialog open={chatDialogOpen} onOpenChange={(open) => {
+        setChatDialogOpen(open);
+        if (!open) {
+          setChatMessage("");
+        }
+      }}>
+        <DialogContent className="sm:max-w-[500px] max-h-[80vh] flex flex-col">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <MessageCircle className="h-5 w-5" />
+              Чат с {chatClientName}
+            </DialogTitle>
+            <DialogDescription>
+              {maskPhone(chatPhone)}
+            </DialogDescription>
+          </DialogHeader>
+          
+          <div className="flex-1 overflow-y-auto min-h-[300px] max-h-[400px] space-y-3 p-2 border rounded-lg bg-muted/30">
+            {isLoadingChatMessages ? (
+              <div className="flex items-center justify-center h-full">
+                <RefreshCw className="h-6 w-6 animate-spin text-muted-foreground" />
+              </div>
+            ) : chatMessages.length === 0 ? (
+              <div className="flex items-center justify-center h-full text-muted-foreground">
+                Нет сообщений
+              </div>
+            ) : (
+              [...chatMessages].reverse().map((msg) => (
+                <div
+                  key={msg.id}
+                  className={cn(
+                    "flex flex-col max-w-[80%] p-3 rounded-lg",
+                    msg.direction === 'outgoing' 
+                      ? "ml-auto bg-primary text-primary-foreground" 
+                      : "mr-auto bg-card border"
+                  )}
+                >
+                  <p className="text-sm whitespace-pre-wrap break-words">{msg.message}</p>
+                  <span className={cn(
+                    "text-xs mt-1",
+                    msg.direction === 'outgoing' 
+                      ? "text-primary-foreground/70" 
+                      : "text-muted-foreground"
+                  )}>
+                    {format(new Date(msg.createdAt), "dd.MM.yyyy HH:mm", { locale: ru })}
+                  </span>
+                </div>
+              ))
+            )}
+          </div>
+
+          <div className="flex gap-2 pt-2">
+            <Textarea
+              placeholder="Введите сообщение..."
+              value={chatMessage}
+              onChange={(e) => setChatMessage(e.target.value)}
+              className="min-h-[60px] resize-none"
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && !e.shiftKey) {
+                  e.preventDefault();
+                  if (chatMessage.trim() && !sendChatMessageMutation.isPending) {
+                    sendChatMessageMutation.mutate();
+                  }
+                }
+              }}
+              data-testid="input-chat-message"
+            />
+            <Button
+              onClick={() => sendChatMessageMutation.mutate()}
+              disabled={!chatMessage.trim() || sendChatMessageMutation.isPending}
+              className="self-end"
+              data-testid="button-send-chat-message"
+            >
+              {sendChatMessageMutation.isPending ? (
+                <RefreshCw className="h-4 w-4 animate-spin" />
+              ) : (
+                <Send className="h-4 w-4" />
+              )}
+            </Button>
+          </div>
         </DialogContent>
       </Dialog>
     </div>
