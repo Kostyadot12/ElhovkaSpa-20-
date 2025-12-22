@@ -1618,7 +1618,221 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  // Fetch received SMS from TextBee API (for polling/sync)
+  // Helper function to process auto-action for digit responses
+  async function processAutoAction(normalizedPhone: string, messageText: string) {
+    const trimmedMessage = messageText.trim();
+    if (!['1', '2', '3'].includes(trimmedMessage)) return;
+    
+    console.log(`[Auto-Action] Processing digit response "${trimmedMessage}" from ${normalizedPhone}`);
+    
+    // Find pending action for this phone
+    const pendingAction = await storage.findPendingActionByPhone(normalizedPhone);
+    
+    if (!pendingAction || !pendingAction.actionMappings) {
+      console.log(`[Auto-Action] No pending action found for phone ${normalizedPhone}`);
+      return;
+    }
+    
+    try {
+      const mappings = JSON.parse(pendingAction.actionMappings);
+      const action = mappings[trimmedMessage];
+      
+      if (!action || !pendingAction.bookingId || !pendingAction.companyId) {
+        console.log(`[Auto-Action] Missing action or booking data for ${normalizedPhone}`);
+        return;
+      }
+      
+      console.log(`[Auto-Action] Executing action "${action}" for booking ${pendingAction.bookingId}`);
+      
+      let actionSuccess = false;
+      
+      // Execute action based on mapping
+      if (action === 'confirm') {
+        await yclientsService.updateRecordAttendance(
+          pendingAction.bookingId,
+          pendingAction.companyId,
+          2 // attendance: 2 = confirmed
+        );
+        console.log(`[Auto-Action] Booking ${pendingAction.bookingId} confirmed via SMS`);
+        actionSuccess = true;
+      } else if (action === 'transfer') {
+        console.log(`[Auto-Action] Transfer requested for booking ${pendingAction.bookingId}`);
+        actionSuccess = true;
+      } else if (action === 'cancel') {
+        console.log(`[Auto-Action] Cancel requested by client for booking ${pendingAction.bookingId}`);
+        actionSuccess = true;
+      }
+      
+      if (actionSuccess) {
+        await storage.markActionHandled(pendingAction.id, action, action);
+        console.log(`[Auto-Action] Action "${action}" completed for SMS ${pendingAction.id}`);
+        
+        // Send auto-reply SMS if configured
+        try {
+          const autoReply = await storage.getSmsAutoReplyByCompanyAndAction(pendingAction.companyId, action);
+          if (autoReply && autoReply.templateId) {
+            const template = await storage.getSmsTemplateById(autoReply.templateId);
+            if (template && template.isActive) {
+              console.log(`[Auto-Reply] Found template "${template.name}" for action "${action}"`);
+              
+              const booking = await storage.getBooking(pendingAction.bookingId);
+              const company = await storage.getCompanyById(pendingAction.companyId);
+              
+              const fullData = booking?.fullData as any;
+              const macroData = {
+                clientName: fullData?.client?.name || fullData?.clients?.[0]?.name || pendingAction.clientName || undefined,
+                visitDate: booking?.datetime ? new Date(booking.datetime * 1000) : undefined,
+                serviceTitle: fullData?.services?.[0]?.title,
+                servicePrice: fullData?.services?.[0]?.cost || undefined,
+                branchName: company?.shortTitle || company?.publicTitle || company?.title,
+                branchAddress: company?.address || undefined,
+                branchPhone: company?.phone || undefined,
+                branchCity: company?.city || undefined,
+              };
+              
+              const replyMessage = substituteSmsMarcos(template.content, macroData);
+              console.log(`[Auto-Reply] Sending: "${replyMessage.substring(0, 50)}..."`);
+              
+              const apiKey = process.env.TEXTBEE_API_KEY;
+              const deviceId = process.env.TEXTBEE_DEVICE_ID;
+              
+              if (apiKey && deviceId) {
+                const textbeeUrl = `https://api.textbee.dev/api/v1/gateway/devices/${deviceId}/send-sms`;
+                const textbeeResponse = await fetch(textbeeUrl, {
+                  method: 'POST',
+                  headers: {
+                    'Content-Type': 'application/json',
+                    'x-api-key': apiKey,
+                  },
+                  body: JSON.stringify({
+                    recipients: [normalizedPhone.startsWith('+') ? normalizedPhone : `+${normalizedPhone}`],
+                    message: replyMessage,
+                  }),
+                });
+                
+                if (textbeeResponse.ok) {
+                  const textbeeResult = await textbeeResponse.json();
+                  await storage.createSmsMessage({
+                    phone: normalizedPhone,
+                    message: replyMessage,
+                    direction: 'outgoing',
+                    status: 'sent',
+                    clientName: pendingAction.clientName || null,
+                    clientId: pendingAction.clientId || null,
+                    bookingId: pendingAction.bookingId,
+                    companyId: pendingAction.companyId,
+                    textbeeMessageId: textbeeResult.data?.messageId || null,
+                  });
+                  console.log(`[Auto-Reply] Sent successfully to ${normalizedPhone}`);
+                } else {
+                  console.error(`[Auto-Reply] Failed to send:`, await textbeeResponse.text());
+                }
+              }
+            }
+          }
+        } catch (autoReplyError: any) {
+          console.error(`[Auto-Reply] Error sending auto-reply:`, autoReplyError.message);
+        }
+      }
+    } catch (parseError) {
+      console.error(`[Auto-Action] Error parsing action mappings:`, parseError);
+    }
+  }
+
+  // Internal function to sync SMS (used by both API endpoint and auto-polling)
+  async function syncReceivedSmsInternal(): Promise<{ total: number; new: number }> {
+    const apiKey = process.env.TEXTBEE_API_KEY;
+    const deviceId = process.env.TEXTBEE_DEVICE_ID;
+    
+    if (!apiKey || !deviceId) {
+      return { total: 0, new: 0 };
+    }
+
+    const textbeeUrl = `https://api.textbee.dev/api/v1/gateway/devices/${deviceId}/get-received-sms`;
+    
+    const textbeeResponse = await fetch(textbeeUrl, {
+      method: 'GET',
+      headers: {
+        'x-api-key': apiKey,
+      },
+    });
+
+    const textbeeResult = await textbeeResponse.json();
+    
+    if (!textbeeResponse.ok) {
+      throw new Error(textbeeResult.message || 'Failed to fetch SMS from TextBee');
+    }
+
+    const receivedMessages = textbeeResult.data || [];
+    let newCount = 0;
+    
+    for (const msg of receivedMessages) {
+      const senderPhone = msg.sender || msg.from || '';
+      const normalizedPhone = senderPhone.replace(/\D/g, '');
+      const messageText = msg.message || msg.body || '';
+      const messageId = msg._id || msg.id || msg.messageId;
+      
+      if (!normalizedPhone || !messageText) continue;
+      
+      // Check if message already exists
+      const existingMessages = await storage.getSmsMessages({ phone: normalizedPhone });
+      const alreadyExists = existingMessages.some(m => 
+        m.textbeeMessageId === messageId || 
+        (m.message === messageText && m.phone === normalizedPhone)
+      );
+      
+      if (!alreadyExists) {
+        const client = await storage.searchClientByPhone(normalizedPhone);
+        
+        await storage.createSmsMessage({
+          phone: normalizedPhone,
+          message: messageText,
+          direction: 'incoming',
+          status: 'delivered',
+          clientName: client?.name || null,
+          clientId: client?.id || null,
+          textbeeMessageId: messageId,
+        });
+        newCount++;
+        
+        // Process auto-action for digit responses
+        await processAutoAction(normalizedPhone, messageText);
+      }
+    }
+
+    return { total: receivedMessages.length, new: newCount };
+  }
+
+  // Start automatic SMS polling every 5 seconds
+  const SMS_POLL_INTERVAL = 5000; // 5 seconds
+  let smsPollingActive = false;
+  
+  setInterval(async () => {
+    if (smsPollingActive) return; // Prevent overlapping polls
+    
+    const apiKey = process.env.TEXTBEE_API_KEY;
+    const deviceId = process.env.TEXTBEE_DEVICE_ID;
+    if (!apiKey || !deviceId) return; // Skip if not configured
+    
+    smsPollingActive = true;
+    try {
+      const result = await syncReceivedSmsInternal();
+      if (result.new > 0) {
+        console.log(`[SMS Polling] Synced ${result.new} new messages`);
+      }
+    } catch (error: any) {
+      // Silent fail for polling - don't spam logs
+      if (!error.message?.includes('rate limit')) {
+        console.error('[SMS Polling] Error:', error.message);
+      }
+    } finally {
+      smsPollingActive = false;
+    }
+  }, SMS_POLL_INTERVAL);
+  
+  console.log('[SMS Polling] Started automatic SMS sync every 5 seconds');
+
+  // Fetch received SMS from TextBee API (for manual sync)
   app.post("/api/sms/sync-received", async (req, res) => {
     try {
       const apiKey = process.env.TEXTBEE_API_KEY;
@@ -1631,71 +1845,14 @@ export async function registerRoutes(app: Express): Promise<Server> {
         });
       }
 
-      const textbeeUrl = `https://api.textbee.dev/api/v1/gateway/devices/${deviceId}/get-received-sms`;
-      
-      console.log('[TextBee] Fetching received SMS...');
-      
-      const textbeeResponse = await fetch(textbeeUrl, {
-        method: 'GET',
-        headers: {
-          'x-api-key': apiKey,
-        },
-      });
-
-      const textbeeResult = await textbeeResponse.json();
-      
-      if (!textbeeResponse.ok) {
-        console.error('[TextBee] API Error:', textbeeResult);
-        throw new Error(textbeeResult.message || 'Failed to fetch SMS from TextBee');
-      }
-
-      const receivedMessages = textbeeResult.data || [];
-      console.log(`[TextBee] Received ${receivedMessages.length} messages`);
-
-      let newCount = 0;
-      
-      // Process each received message
-      for (const msg of receivedMessages) {
-        const senderPhone = msg.sender || msg.from || '';
-        const normalizedPhone = senderPhone.replace(/\D/g, '');
-        const messageText = msg.message || msg.body || '';
-        const messageId = msg._id || msg.id || msg.messageId;
-        
-        if (!normalizedPhone || !messageText) continue;
-        
-        // Check if message already exists (including outgoing to prevent duplicating our own sent messages)
-        const existingMessages = await storage.getSmsMessages({ phone: normalizedPhone });
-        const alreadyExists = existingMessages.some(m => 
-          m.textbeeMessageId === messageId || 
-          (m.message === messageText && m.phone === normalizedPhone)
-        );
-        
-        if (!alreadyExists) {
-          // Try to find client by phone
-          const client = await storage.searchClientByPhone(normalizedPhone);
-          
-          await storage.createSmsMessage({
-            phone: normalizedPhone,
-            message: messageText,
-            direction: 'incoming',
-            status: 'delivered',
-            clientName: client?.name || null,
-            clientId: client?.id || null,
-            textbeeMessageId: messageId,
-          });
-          newCount++;
-        }
-      }
-
-      console.log(`[TextBee] Added ${newCount} new messages`);
+      console.log('[TextBee] Manual sync requested...');
+      const result = await syncReceivedSmsInternal();
+      console.log(`[TextBee] Manual sync: ${result.new} new messages`);
 
       res.json({ 
         success: true, 
-        data: { 
-          total: receivedMessages.length,
-          new: newCount,
-        },
-        message: `Синхронизировано ${newCount} новых сообщений`
+        data: result,
+        message: `Синхронизировано ${result.new} новых сообщений`
       });
     } catch (error: any) {
       console.error("Error syncing received SMS:", error);
@@ -1795,142 +1952,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
         textbeeMessageId: messageId || smsId || null,
       });
 
-      // Check for automated action - look for digit responses (1, 2, 3)
-      const trimmedMessage = smsMessage.trim();
-      if (['1', '2', '3'].includes(trimmedMessage)) {
-        console.log(`[Auto-Action] Received digit response "${trimmedMessage}" from ${normalizedPhone}`);
-        
-        // Find pending action for this phone
-        const pendingAction = await storage.findPendingActionByPhone(normalizedPhone);
-        
-        if (pendingAction && pendingAction.actionMappings) {
-          try {
-            const mappings = JSON.parse(pendingAction.actionMappings);
-            const action = mappings[trimmedMessage];
-            
-            if (action && pendingAction.bookingId && pendingAction.companyId) {
-              console.log(`[Auto-Action] Executing action "${action}" for booking ${pendingAction.bookingId}`);
-              
-              let actionSuccess = false;
-              
-              try {
-                // Execute action based on mapping using yclientsService
-                // confirm = подтверждение (меняет запись в YClients)
-                // transfer = перенос (только маркировка, запись НЕ меняется)
-                // cancel = отмена клиентом (только маркировка, запись НЕ меняется)
-                if (action === 'confirm') {
-                  // Confirm booking via YClients API
-                  await yclientsService.updateRecordAttendance(
-                    pendingAction.bookingId,
-                    pendingAction.companyId,
-                    2 // attendance: 2 = confirmed
-                  );
-                  console.log(`[Auto-Action] Booking ${pendingAction.bookingId} confirmed via SMS`);
-                  actionSuccess = true;
-                } else if (action === 'transfer') {
-                  // Just mark as transfer requested - NO API call, just visual marker
-                  console.log(`[Auto-Action] Transfer requested for booking ${pendingAction.bookingId}`);
-                  actionSuccess = true;
-                } else if (action === 'cancel') {
-                  // Just mark as cancel requested by client - NO API call, just visual marker
-                  console.log(`[Auto-Action] Cancel requested by client for booking ${pendingAction.bookingId}`);
-                  actionSuccess = true;
-                }
-                
-                // Only mark action as handled if it succeeded
-                if (actionSuccess) {
-                  await storage.markActionHandled(pendingAction.id, action, action);
-                  console.log(`[Auto-Action] Action "${action}" completed for SMS ${pendingAction.id}`);
-                  
-                  // Send auto-reply SMS if configured for this branch and action
-                  try {
-                    const autoReply = await storage.getSmsAutoReplyByCompanyAndAction(pendingAction.companyId, action);
-                    if (autoReply && autoReply.templateId) {
-                      const template = await storage.getSmsTemplateById(autoReply.templateId);
-                      if (template && template.isActive) {
-                        console.log(`[Auto-Reply] Found template "${template.name}" for action "${action}" on company ${pendingAction.companyId}`);
-                        
-                        // Get booking and company data for macro substitution
-                        const booking = await storage.getBooking(pendingAction.bookingId);
-                        const company = await storage.getCompanyById(pendingAction.companyId);
-                        
-                        // Substitute macros in template
-                        // Extract data from booking's fullData JSON
-                        const fullData = booking?.fullData as any;
-                        const macroData = {
-                          clientName: fullData?.client?.name || fullData?.clients?.[0]?.name || pendingAction.clientName || undefined,
-                          visitDate: booking?.datetime ? new Date(booking.datetime * 1000) : undefined,
-                          serviceTitle: fullData?.services?.[0]?.title,
-                          servicePrice: fullData?.services?.[0]?.cost || undefined,
-                          branchName: company?.shortTitle || company?.publicTitle || company?.title,
-                          branchAddress: company?.address || undefined,
-                          branchPhone: company?.phone || undefined,
-                          branchCity: company?.city || undefined,
-                        };
-                        
-                        const replyMessage = substituteSmsMarcos(template.content, macroData);
-                        console.log(`[Auto-Reply] Sending: "${replyMessage.substring(0, 50)}..."`);
-                        
-                        // Send via TextBee API
-                        const apiKey = process.env.TEXTBEE_API_KEY;
-                        const deviceId = process.env.TEXTBEE_DEVICE_ID;
-                        
-                        if (apiKey && deviceId) {
-                          const textbeeUrl = `https://api.textbee.dev/api/v1/gateway/devices/${deviceId}/send-sms`;
-                          const textbeeResponse = await fetch(textbeeUrl, {
-                            method: 'POST',
-                            headers: {
-                              'Content-Type': 'application/json',
-                              'x-api-key': apiKey,
-                            },
-                            body: JSON.stringify({
-                              recipients: [normalizedPhone.startsWith('+') ? normalizedPhone : `+${normalizedPhone}`],
-                              message: replyMessage,
-                            }),
-                          });
-                          
-                          if (textbeeResponse.ok) {
-                            const textbeeResult = await textbeeResponse.json();
-                            // Save auto-reply message to history
-                            await storage.createSmsMessage({
-                              phone: normalizedPhone,
-                              message: replyMessage,
-                              direction: 'outgoing',
-                              status: 'sent',
-                              clientName: pendingAction.clientName || null,
-                              clientId: pendingAction.clientId || null,
-                              bookingId: pendingAction.bookingId,
-                              companyId: pendingAction.companyId,
-                              textbeeMessageId: textbeeResult.data?.messageId || null,
-                            });
-                            console.log(`[Auto-Reply] Sent successfully to ${normalizedPhone}`);
-                          } else {
-                            console.error(`[Auto-Reply] Failed to send:`, await textbeeResponse.text());
-                          }
-                        } else {
-                          console.log(`[Auto-Reply] TextBee not configured, skipping auto-reply`);
-                        }
-                      }
-                    }
-                  } catch (autoReplyError: any) {
-                    console.error(`[Auto-Reply] Error sending auto-reply:`, autoReplyError.message);
-                    // Don't fail the main action if auto-reply fails
-                  }
-                }
-              } catch (actionError: any) {
-                console.error(`[Auto-Action] Failed to execute action "${action}":`, actionError.message);
-                // Do NOT mark as handled so it can be retried
-              }
-            } else if (action && pendingAction.bookingId && !pendingAction.companyId) {
-              console.log(`[Auto-Action] Missing companyId for booking ${pendingAction.bookingId}, cannot execute action`);
-            }
-          } catch (parseError) {
-            console.error(`[Auto-Action] Error parsing action mappings:`, parseError);
-          }
-        } else {
-          console.log(`[Auto-Action] No pending action found for phone ${normalizedPhone}`);
-        }
-      }
+      // Process auto-action for digit responses (1, 2, 3) using shared function
+      await processAutoAction(normalizedPhone, smsMessage);
 
       res.json({ success: true, data: savedMessage });
     } catch (error: any) {
