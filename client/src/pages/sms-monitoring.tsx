@@ -15,7 +15,8 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "
 import { cn } from "@/lib/utils";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
-import { SmsTemplate, SmsMessage, BookingRecord } from "@shared/schema";
+import { SmsTemplate, SmsMessage, BookingRecord, Company, SmsAutoReplyTemplate } from "@shared/schema";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { BookingDetailDialog } from "@/components/booking-detail-dialog";
 
 interface ClientInfo {
@@ -93,8 +94,20 @@ export default function SmsMonitoring() {
     queryKey: ['/api/sms/templates'],
   });
 
+  // Fetch companies for auto-reply configuration
+  const { data: companiesResponse } = useQuery<{ success: boolean; data: Company[] }>({
+    queryKey: ['/api/companies'],
+  });
+
+  // Fetch auto-reply templates configuration
+  const { data: autoRepliesResponse } = useQuery<{ success: boolean; data: SmsAutoReplyTemplate[] }>({
+    queryKey: ['/api/sms/auto-replies'],
+  });
+
   const messages = messagesResponse?.data || [];
   const templates = templatesResponse?.data || [];
+  const companies = companiesResponse?.data || [];
+  const autoReplies = autoRepliesResponse?.data || [];
 
   // Group messages by phone into conversations
   const conversations = useMemo(() => {
@@ -222,6 +235,27 @@ export default function SmsMonitoring() {
       toast({ title: "Ошибка синхронизации", description: error.message, variant: "destructive" });
     },
   });
+
+  // Save auto-reply template mutation
+  const saveAutoReplyMutation = useMutation({
+    mutationFn: async (data: { companyId: number; action: string; templateId: number | null }) => {
+      const response = await apiRequest('POST', '/api/sms/auto-replies', data);
+      return response.json();
+    },
+    onSuccess: () => {
+      toast({ title: "Автоответ сохранён" });
+      queryClient.invalidateQueries({ queryKey: ['/api/sms/auto-replies'] });
+    },
+    onError: (error: any) => {
+      toast({ title: "Ошибка", description: error.message, variant: "destructive" });
+    },
+  });
+
+  // Helper to get current template for company + action
+  const getAutoReplyTemplateId = (companyId: number, action: string): number | null => {
+    const autoReply = autoReplies.find(ar => ar.companyId === companyId && ar.action === action);
+    return autoReply?.templateId ?? null;
+  };
 
   const handleSendMessage = () => {
     if (!selectedPhone || !messageInput.trim()) return;
@@ -689,6 +723,124 @@ export default function SmsMonitoring() {
                       >
                         <Trash2 className="h-4 w-4 text-destructive" />
                       </Button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2">
+                <MessageCircle className="h-5 w-5" />
+                Автоответы по филиалам
+              </CardTitle>
+              <CardDescription>
+                Настройте автоматические ответы на цифровые коды для каждого филиала
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <p className="text-sm text-muted-foreground">
+                Когда клиент отвечает цифрой (1, 2 или 3), система автоматически отправляет соответствующий шаблон в зависимости от филиала записи.
+              </p>
+              
+              {companies.length === 0 ? (
+                <p className="text-muted-foreground text-center py-4">
+                  Загрузка филиалов...
+                </p>
+              ) : (
+                <div className="space-y-4">
+                  {companies.map((company) => (
+                    <div 
+                      key={company.id} 
+                      className="p-4 rounded-lg border space-y-3"
+                      data-testid={`auto-reply-company-${company.id}`}
+                    >
+                      <h4 className="font-medium">
+                        {company.shortTitle || company.publicTitle || company.title}
+                        {company.city && <span className="text-muted-foreground ml-2">({company.city})</span>}
+                      </h4>
+                      
+                      <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                        <div className="space-y-1">
+                          <label className="text-xs text-muted-foreground">Ответ на "1" (подтверждение)</label>
+                          <Select
+                            value={getAutoReplyTemplateId(company.id, 'confirm')?.toString() || "none"}
+                            onValueChange={(value) => {
+                              saveAutoReplyMutation.mutate({
+                                companyId: company.id,
+                                action: 'confirm',
+                                templateId: value === "none" ? null : parseInt(value),
+                              });
+                            }}
+                          >
+                            <SelectTrigger data-testid={`select-auto-reply-${company.id}-confirm`}>
+                              <SelectValue placeholder="Выберите шаблон" />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="none">Не отправлять</SelectItem>
+                              {templates.filter(t => t.isActive).map((template) => (
+                                <SelectItem key={template.id} value={template.id.toString()}>
+                                  {template.name}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        </div>
+                        
+                        <div className="space-y-1">
+                          <label className="text-xs text-muted-foreground">Ответ на "2" (перенос)</label>
+                          <Select
+                            value={getAutoReplyTemplateId(company.id, 'transfer')?.toString() || "none"}
+                            onValueChange={(value) => {
+                              saveAutoReplyMutation.mutate({
+                                companyId: company.id,
+                                action: 'transfer',
+                                templateId: value === "none" ? null : parseInt(value),
+                              });
+                            }}
+                          >
+                            <SelectTrigger data-testid={`select-auto-reply-${company.id}-transfer`}>
+                              <SelectValue placeholder="Выберите шаблон" />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="none">Не отправлять</SelectItem>
+                              {templates.filter(t => t.isActive).map((template) => (
+                                <SelectItem key={template.id} value={template.id.toString()}>
+                                  {template.name}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        </div>
+                        
+                        <div className="space-y-1">
+                          <label className="text-xs text-muted-foreground">Ответ на "3" (позвонить)</label>
+                          <Select
+                            value={getAutoReplyTemplateId(company.id, 'cancel')?.toString() || "none"}
+                            onValueChange={(value) => {
+                              saveAutoReplyMutation.mutate({
+                                companyId: company.id,
+                                action: 'cancel',
+                                templateId: value === "none" ? null : parseInt(value),
+                              });
+                            }}
+                          >
+                            <SelectTrigger data-testid={`select-auto-reply-${company.id}-cancel`}>
+                              <SelectValue placeholder="Выберите шаблон" />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="none">Не отправлять</SelectItem>
+                              {templates.filter(t => t.isActive).map((template) => (
+                                <SelectItem key={template.id} value={template.id.toString()}>
+                                  {template.name}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        </div>
+                      </div>
                     </div>
                   ))}
                 </div>
