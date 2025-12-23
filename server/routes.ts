@@ -116,6 +116,99 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // Apply general rate limiter to all API routes
   app.use("/api", generalLimiter);
   
+  // ============ AUTHENTICATION ENDPOINTS ============
+  
+  // Login endpoint
+  app.post("/api/auth/login", (req, res) => {
+    const { username, password } = req.body;
+    
+    const validUsername = process.env.LOGIN_USERNAME;
+    const validPassword = process.env.LOGIN_PASSWORD;
+    
+    if (!validUsername || !validPassword) {
+      return res.status(500).json({
+        success: false,
+        message: "Authentication not configured",
+      });
+    }
+    
+    if (username === validUsername && password === validPassword) {
+      req.session.isAuthenticated = true;
+      req.session.username = username;
+      return res.json({
+        success: true,
+        data: { username },
+      });
+    }
+    
+    return res.status(401).json({
+      success: false,
+      message: "Неверный логин или пароль",
+    });
+  });
+  
+  // Logout endpoint
+  app.post("/api/auth/logout", (req, res) => {
+    req.session.destroy((err) => {
+      if (err) {
+        return res.status(500).json({
+          success: false,
+          message: "Logout failed",
+        });
+      }
+      res.clearCookie('connect.sid');
+      return res.json({
+        success: true,
+      });
+    });
+  });
+  
+  // Check auth status
+  app.get("/api/auth/me", (req, res) => {
+    if (req.session.isAuthenticated) {
+      return res.json({
+        success: true,
+        data: {
+          isAuthenticated: true,
+          username: req.session.username,
+        },
+      });
+    }
+    return res.json({
+      success: true,
+      data: {
+        isAuthenticated: false,
+      },
+    });
+  });
+  
+  // Auth middleware for protected routes
+  const requireAuth = (req: any, res: any, next: any) => {
+    // Skip auth check for auth endpoints
+    if (req.path.startsWith('/api/auth/')) {
+      return next();
+    }
+    
+    if (req.session.isAuthenticated) {
+      return next();
+    }
+    
+    return res.status(401).json({
+      success: false,
+      message: "Unauthorized",
+    });
+  };
+  
+  // Apply auth middleware to all API routes except /api/auth/*
+  app.use("/api", (req, res, next) => {
+    if (req.path.startsWith('/auth/')) {
+      return next();
+    }
+    return requireAuth(req, res, next);
+  });
+  
+  // ============ END AUTHENTICATION ============
+  
   // Получить публичную конфигурацию
   app.get("/api/config", async (req, res) => {
     res.json({

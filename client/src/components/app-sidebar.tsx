@@ -1,4 +1,4 @@
-import { Calendar, Settings, CheckCircle2, MessageSquare, ThumbsUp, FileText, ArrowRightLeft, Ban, Users } from "lucide-react";
+import { Calendar, CheckCircle2, MessageSquare, ThumbsUp, FileText, ArrowRightLeft, Ban, Users, LogOut } from "lucide-react";
 import {
   Sidebar,
   SidebarContent,
@@ -14,6 +14,9 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Link, useLocation } from "wouter";
 import { useNotificationsContext } from "@/hooks/use-notifications";
+import { useMutation } from "@tanstack/react-query";
+import { apiRequest, queryClient } from "@/lib/queryClient";
+import { useToast } from "@/hooks/use-toast";
 
 const menuItems = [
   {
@@ -56,6 +59,25 @@ const menuItems = [
 export function AppSidebar() {
   const [location] = useLocation();
   const { newCancellationsCount, newTransfersCount } = useNotificationsContext();
+  const { toast } = useToast();
+
+  const logoutMutation = useMutation({
+    mutationFn: async () => {
+      const response = await apiRequest("POST", "/api/auth/logout");
+      return response.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['/api/auth/me'] });
+      window.location.reload();
+    },
+    onError: () => {
+      toast({
+        title: "Ошибка",
+        description: "Не удалось выйти из системы",
+        variant: "destructive",
+      });
+    },
+  });
 
   const getBadgeCount = (url: string) => {
     if (url === "/transfers") return newTransfersCount;
@@ -114,11 +136,13 @@ export function AppSidebar() {
       <SidebarFooter className="border-t border-sidebar-border p-4">
         <SidebarMenu>
           <SidebarMenuItem>
-            <SidebarMenuButton asChild data-testid="link-settings">
-              <Link href="/settings">
-                <Settings className="h-4 w-4" />
-                <span>Настройки</span>
-              </Link>
+            <SidebarMenuButton 
+              onClick={() => logoutMutation.mutate()}
+              disabled={logoutMutation.isPending}
+              data-testid="button-logout"
+            >
+              <LogOut className="h-4 w-4" />
+              <span>{logoutMutation.isPending ? "Выход..." : "Выйти"}</span>
             </SidebarMenuButton>
           </SidebarMenuItem>
         </SidebarMenu>
