@@ -27,6 +27,39 @@ interface YClientsApiResponse<T> {
   meta?: { total_count?: number };
 }
 
+interface CompanyData {
+  id: number;
+  title: string;
+  publicTitle?: string;
+  shortTitle?: string;
+  city: string;
+  address?: string;
+  phone?: string;
+  timezoneOffset?: number;
+}
+
+function formatBookingDateTime(unixTimestamp: number, timezoneOffset: number = 3): Date {
+  const utcMs = unixTimestamp * 1000;
+  const branchOffsetMs = timezoneOffset * 60 * 60 * 1000;
+  return new Date(utcMs + branchOffsetMs);
+}
+
+function formatBookingTime(unixTimestamp: number, timezoneOffset: number = 3): string {
+  const branchDate = formatBookingDateTime(unixTimestamp, timezoneOffset);
+  const hours = branchDate.getUTCHours().toString().padStart(2, '0');
+  const minutes = branchDate.getUTCMinutes().toString().padStart(2, '0');
+  return `${hours}:${minutes}`;
+}
+
+function formatBookingDate(unixTimestamp: number, timezoneOffset: number = 3, formatStr: string = "d MMM"): string {
+  const branchDate = formatBookingDateTime(unixTimestamp, timezoneOffset);
+  const year = branchDate.getUTCFullYear();
+  const month = branchDate.getUTCMonth();
+  const day = branchDate.getUTCDate();
+  const dateForFormat = new Date(year, month, day);
+  return format(dateForFormat, formatStr, { locale: ru });
+}
+
 type ConfirmationStatus = 'waiting' | 'confirmed' | 'attended' | 'no-show';
 
 function getConfirmationColor(status: ConfirmationStatus): string {
@@ -114,7 +147,7 @@ export default function Confirmations() {
 
   const { data: companiesResponse } = useQuery<{
     success: boolean;
-    data: Array<{ id: number; title: string; publicTitle?: string; shortTitle?: string; city: string; address?: string; phone?: string }>;
+    data: Array<CompanyData>;
   }>({
     queryKey: ['/api/companies'],
     staleTime: 1000 * 60 * 10,
@@ -123,6 +156,11 @@ export default function Confirmations() {
   const companies = companiesResponse?.data || [];
   const companyMap = new Map(companies.map(c => [c.id, c.shortTitle || c.publicTitle || c.title]));
   const companyDataMap = new Map(companies.map(c => [c.id, c]));
+  
+  const getTimezoneOffset = (companyId: number): number => {
+    const company = companyDataMap.get(companyId);
+    return company?.timezoneOffset ?? 3;
+  };
 
   const substituteMacros = (template: string, booking: BookingRecord): string => {
     const clientName = booking.client?.name || booking.clients?.[0]?.name || "Клиент";
@@ -131,9 +169,9 @@ export default function Confirmations() {
     const servicePrice = booking.services?.[0]?.cost || 0;
     const formattedPrice = servicePrice > 0 ? `${servicePrice} ₽` : "";
     
-    const visitDate = new Date(booking.datetime * 1000);
-    const formattedDate = format(visitDate, "d MMMM", { locale: ru });
-    const formattedTime = format(visitDate, "HH:mm");
+    const timezoneOffset = getTimezoneOffset(booking.company_id);
+    const formattedDate = formatBookingDate(booking.datetime, timezoneOffset, "d MMMM");
+    const formattedTime = formatBookingTime(booking.datetime, timezoneOffset);
     
     return template
       .replace(/{client_name}/g, clientName)
@@ -1069,7 +1107,7 @@ export default function Confirmations() {
             const StatusIcon = statusInfo.icon;
             const clientName = booking.client?.name || booking.clients?.[0]?.name || "Клиент не указан";
             const clientPhone = booking.client?.phone || booking.clients?.[0]?.phone || "";
-            const bookingDate = new Date(booking.datetime * 1000);
+            const timezoneOffset = getTimezoneOffset(booking.company_id);
             const branchName = companyMap.get(booking.company_id) || `Филиал ${booking.company_id}`;
             const serviceName = booking.services?.[0]?.title || "Услуга не указана";
 
@@ -1116,10 +1154,10 @@ export default function Confirmations() {
                     <div className="flex items-center gap-2">
                       <Clock className="h-4 w-4 text-muted-foreground shrink-0" />
                       <span className="text-sm text-muted-foreground">
-                        {format(bookingDate, "HH:mm", { locale: ru })}
+                        {formatBookingTime(booking.datetime, timezoneOffset)}
                       </span>
                       <span className="text-xs text-muted-foreground">
-                        {format(bookingDate, "d MMM", { locale: ru })}
+                        {formatBookingDate(booking.datetime, timezoneOffset)}
                       </span>
                     </div>
 
