@@ -39,7 +39,11 @@ function substituteSmsMarcos(
     result = result.replace(/{visit_time}/g, '');
   }
   
-  result = result.replace(/{service_title}/g, data.serviceTitle || 'услуга');
+  // Remove service codes like A14.01.013 from service title
+  let cleanServiceTitle = data.serviceTitle || 'услуга';
+  // Pattern matches codes like A14.01.013, B01.002.001, etc.
+  cleanServiceTitle = cleanServiceTitle.replace(/\b[A-ZА-Я]\d{2}\.\d{2,3}\.\d{3}\b\s*/gi, '').trim();
+  result = result.replace(/{service_title}/g, cleanServiceTitle);
   result = result.replace(/{service_price}/g, data.servicePrice && data.servicePrice > 0 ? `${data.servicePrice} ₽` : '');
   result = result.replace(/{branch_name}/g, data.branchName || 'Клиника');
   result = result.replace(/{branch_address}/g, data.branchAddress || '');
