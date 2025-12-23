@@ -1,7 +1,7 @@
 import { useState, useEffect, useMemo } from "react";
 import { useQuery, useMutation, useIsFetching } from "@tanstack/react-query";
 import { useLocation } from "wouter";
-import { format, formatDistanceToNow } from "date-fns";
+import { format } from "date-fns";
 import { ru } from "date-fns/locale";
 import { Phone, User, MapPin, Clock, Calendar, CheckCircle2, XCircle, AlertCircle, Download, RefreshCw, MessageSquare, MessageCircle, Send, Plus, X, ThumbsUp, Users, ArrowRightLeft, Ban, ExternalLink } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -52,6 +52,16 @@ function getConfirmationColor(status: ConfirmationStatus): string {
     default:
       return 'bg-muted border-border';
   }
+}
+
+function formatShortTimeAgo(date: Date): string {
+  const minutes = Math.floor((Date.now() - date.getTime()) / 60000);
+  if (minutes < 1) return "1 мин назад";
+  if (minutes < 60) return `${minutes} мин назад`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours} ч назад`;
+  const days = Math.floor(hours / 24);
+  return `${days} д назад`;
 }
 
 function getStatusBadgeVariant(status: ConfirmationStatus): { className: string; label: string; icon: typeof CheckCircle2 } {
@@ -1191,7 +1201,7 @@ export default function Confirmations() {
                               ) : (
                                 <MessageSquare className="h-4 w-4 mr-2" />
                               )}
-                              Отправлено {formatDistanceToNow(sentAt, { locale: ru, addSuffix: true })}
+                              Отправлено {formatShortTimeAgo(sentAt)}
                             </Button>
                             <Button
                               size="sm"
