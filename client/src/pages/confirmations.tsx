@@ -150,11 +150,19 @@ export default function Confirmations() {
     return company?.timezoneOffset ?? 3;
   };
 
+  // Remove medical service codes like A14.01.013 from service titles
+  const cleanServiceCode = (title: string): string => {
+    return title.replace(/\b[A-ZА-Я]\d{2}\.\d{2,3}\.\d{3}\b\s*/gi, '').trim();
+  };
+
   const substituteMacros = (template: string, booking: BookingRecord): string => {
     const clientName = booking.client?.name || booking.clients?.[0]?.name || "Клиент";
     const company = companyDataMap.get(booking.company_id);
-    const serviceTitle = booking.services?.[0]?.title || "услуга";
-    const servicePrice = booking.services?.[0]?.cost || 0;
+    // Combine all services and clean their titles from medical codes
+    const allServices = booking.services || [];
+    const cleanedTitles = allServices.map(s => cleanServiceCode(s.title || '')).filter(t => t);
+    const serviceTitle = cleanedTitles.length > 0 ? cleanedTitles.join(' ') : "услуга";
+    const servicePrice = allServices.reduce((sum, s) => sum + (s.cost || 0), 0);
     const formattedPrice = servicePrice > 0 ? `${servicePrice} ₽` : "";
     
     const timezoneOffset = getTimezoneOffset(booking.company_id);
