@@ -3,7 +3,7 @@ import { useQuery, useMutation, useIsFetching } from "@tanstack/react-query";
 import { useLocation } from "wouter";
 import { format, formatDistanceToNow } from "date-fns";
 import { ru } from "date-fns/locale";
-import { Phone, User, MapPin, Clock, Calendar, CheckCircle2, XCircle, AlertCircle, Download, RefreshCw, MessageSquare, MessageCircle, Send, Plus, X, ThumbsUp, Users, ArrowRightLeft, Ban } from "lucide-react";
+import { Phone, User, MapPin, Clock, Calendar, CheckCircle2, XCircle, AlertCircle, Download, RefreshCw, MessageSquare, MessageCircle, Send, Plus, X, ThumbsUp, Users, ArrowRightLeft, Ban, ExternalLink } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -1100,9 +1100,23 @@ export default function Confirmations() {
                       <StatusIcon className="h-3 w-3 mr-1" />
                       {statusInfo.label}
                     </Badge>
-                    <span className="text-xs text-muted-foreground">
-                      #{booking.id}
-                    </span>
+                    <div className="flex items-center gap-1">
+                      <Button
+                        size="icon"
+                        variant="ghost"
+                        className="h-6 w-6"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          const bookingDate = new Date(booking.datetime * 1000);
+                          const dateStr = `${bookingDate.getUTCFullYear()}-${String(bookingDate.getUTCMonth() + 1).padStart(2, '0')}-${String(bookingDate.getUTCDate()).padStart(2, '0')}`;
+                          window.open(`https://yclients.com/timetable/${booking.company_id}#main_date=${dateStr}&open_modal_by_record_id=${booking.id}`, '_blank');
+                        }}
+                        data-testid={`button-open-yclients-${booking.id}`}
+                        title="Открыть в YClients"
+                      >
+                        <ExternalLink className="h-3.5 w-3.5" />
+                      </Button>
+                    </div>
                   </div>
 
                   <div className="space-y-2">
