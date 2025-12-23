@@ -203,7 +203,11 @@ export default function Confirmations() {
       // Конвертируем лёгкие данные в формат BookingRecord
       const bookings = (data.data || []).map((b: any) => {
         const clientData = b.client_name ? { id: b.client_id, name: b.client_name, phone: b.client_phone || '' } : null;
-        const serviceCost = typeof b.service_cost === 'number' ? b.service_cost : (parseFloat(b.service_cost) || 0);
+        // Parse services from JSON array and normalize cost to numbers
+        const servicesArray = (Array.isArray(b.services) ? b.services : []).map((s: any) => ({
+          ...s,
+          cost: typeof s.cost === 'number' ? s.cost : (parseFloat(s.cost) || 0)
+        }));
         return {
           id: b.id,
           company_id: b.company_id,
@@ -221,7 +225,7 @@ export default function Confirmations() {
           comment: b.comment || '',
           client: clientData,
           clients: clientData ? [clientData] : [],
-          services: b.service_title ? [{ title: b.service_title, cost: serviceCost }] : [],
+          services: servicesArray,
         };
       });
       

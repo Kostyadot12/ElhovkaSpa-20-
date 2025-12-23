@@ -586,8 +586,7 @@ export class DbStorage implements IStorage {
         payment_amount,
         COALESCE(full_data->'client'->>'name', full_data->'clients'->0->>'name', '') as client_name,
         COALESCE(full_data->'client'->>'phone', full_data->'clients'->0->>'phone', '') as client_phone,
-        COALESCE(full_data->'services'->0->>'title', '') as service_title,
-        COALESCE((full_data->'services'->0->>'cost')::numeric, 0) as service_cost,
+        COALESCE(full_data->'services', '[]'::jsonb) as services,
         COALESCE(full_data->>'comment', '') as comment
       FROM bookings
       ${whereClause}
