@@ -969,15 +969,18 @@ export default function Confirmations() {
           )}
         </Button>
 
-        <Button
-          onClick={handleOpenBulkSmsDialog}
-          disabled={waitingBookingsWithPhone.length === 0 || sendBulkSmsMutation.isPending}
-          variant="outline"
-          data-testid="button-send-all-sms"
-        >
-          <Users className="mr-2 h-4 w-4" />
-          Отправить всем ({waitingBookingsWithPhone.length})
-        </Button>
+        {/* HIDDEN: Bulk SMS button - preserved for future use */}
+        {false && (
+          <Button
+            onClick={handleOpenBulkSmsDialog}
+            disabled={waitingBookingsWithPhone.length === 0 || sendBulkSmsMutation.isPending}
+            variant="outline"
+            data-testid="button-send-all-sms"
+          >
+            <Users className="mr-2 h-4 w-4" />
+            Отправить всем ({waitingBookingsWithPhone.length})
+          </Button>
+        )}
 
         <Badge variant="secondary" className="text-sm" data-testid="badge-total-records">
           Записей: {stats.total}
@@ -1449,123 +1452,126 @@ export default function Confirmations() {
         </DialogContent>
       </Dialog>
 
-      <Dialog open={bulkSmsDialogOpen} onOpenChange={setBulkSmsDialogOpen}>
-        <DialogContent className="sm:max-w-[600px]">
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2">
-              <Users className="h-5 w-5" />
-              Массовая отправка SMS ({waitingBookingsWithPhone.length} клиентов)
-            </DialogTitle>
-          </DialogHeader>
-          
-          <div className="space-y-4">
-            <div className="max-h-[200px] overflow-y-auto border rounded-lg p-3 bg-muted/30">
-              <p className="text-sm font-medium mb-2">Получатели:</p>
-              <div className="flex flex-wrap gap-2">
-                {waitingBookingsWithPhone.map((booking) => {
-                  const clientName = booking.client?.name || booking.clients?.[0]?.name || "Клиент";
-                  const clientPhone = booking.client?.phone || booking.clients?.[0]?.phone || "";
-                  return (
-                    <Badge 
-                      key={booking.id} 
-                      variant="secondary" 
-                      className="text-xs"
-                      data-testid={`badge-bulk-recipient-${booking.id}`}
-                    >
-                      <User className="h-3 w-3 mr-1" />
-                      {clientName} • {maskPhone(clientPhone)}
-                    </Badge>
-                  );
-                })}
-              </div>
-            </div>
-
-            <div className="space-y-2">
-              <div className="flex items-center justify-between">
-                <label className="text-sm font-medium">Шаблоны:</label>
-              </div>
-              
-              {templates.length > 0 ? (
+      {/* HIDDEN: Bulk SMS Dialog - preserved for future use */}
+      {false && (
+        <Dialog open={bulkSmsDialogOpen} onOpenChange={setBulkSmsDialogOpen}>
+          <DialogContent className="sm:max-w-[600px]">
+            <DialogHeader>
+              <DialogTitle className="flex items-center gap-2">
+                <Users className="h-5 w-5" />
+                Массовая отправка SMS ({waitingBookingsWithPhone.length} клиентов)
+              </DialogTitle>
+            </DialogHeader>
+            
+            <div className="space-y-4">
+              <div className="max-h-[200px] overflow-y-auto border rounded-lg p-3 bg-muted/30">
+                <p className="text-sm font-medium mb-2">Получатели:</p>
                 <div className="flex flex-wrap gap-2">
-                  {templates.filter(t => t.isActive).map((template) => (
-                    <Button
-                      key={template.id}
-                      size="sm"
-                      variant="outline"
-                      onClick={() => setBulkSmsMessage(template.content)}
-                      data-testid={`button-bulk-template-${template.id}`}
-                    >
-                      {template.name}
-                    </Button>
-                  ))}
+                  {waitingBookingsWithPhone.map((booking) => {
+                    const clientName = booking.client?.name || booking.clients?.[0]?.name || "Клиент";
+                    const clientPhone = booking.client?.phone || booking.clients?.[0]?.phone || "";
+                    return (
+                      <Badge 
+                        key={booking.id} 
+                        variant="secondary" 
+                        className="text-xs"
+                        data-testid={`badge-bulk-recipient-${booking.id}`}
+                      >
+                        <User className="h-3 w-3 mr-1" />
+                        {clientName} • {maskPhone(clientPhone)}
+                      </Badge>
+                    );
+                  })}
                 </div>
-              ) : (
-                <p className="text-sm text-muted-foreground">
-                  Нет шаблонов. Создайте их на странице отдельной отправки SMS.
-                </p>
-              )}
-            </div>
+              </div>
 
-            <div className="space-y-2">
-              <label className="text-sm font-medium">Сообщение для всех:</label>
-              <Textarea
-                value={bulkSmsMessage}
-                onChange={(e) => setBulkSmsMessage(e.target.value)}
-                placeholder="Введите текст сообщения..."
-                rows={4}
-                data-testid="textarea-bulk-sms-message"
-              />
-              <p className="text-xs text-muted-foreground">
-                {bulkSmsMessage.length} символов
-              </p>
-            </div>
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <label className="text-sm font-medium">Шаблоны:</label>
+                </div>
+                
+                {templates.length > 0 ? (
+                  <div className="flex flex-wrap gap-2">
+                    {templates.filter(t => t.isActive).map((template) => (
+                      <Button
+                        key={template.id}
+                        size="sm"
+                        variant="outline"
+                        onClick={() => setBulkSmsMessage(template.content)}
+                        data-testid={`button-bulk-template-${template.id}`}
+                      >
+                        {template.name}
+                      </Button>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-sm text-muted-foreground">
+                    Нет шаблонов. Создайте их на странице отдельной отправки SMS.
+                  </p>
+                )}
+              </div>
 
-            <div className="flex items-center justify-between p-3 bg-muted/50 rounded-lg border">
-              <div className="space-y-0.5">
-                <label htmlFor="bulk-auto-actions" className="text-sm font-medium cursor-pointer">
-                  Автоматические ответы
-                </label>
+              <div className="space-y-2">
+                <label className="text-sm font-medium">Сообщение для всех:</label>
+                <Textarea
+                  value={bulkSmsMessage}
+                  onChange={(e) => setBulkSmsMessage(e.target.value)}
+                  placeholder="Введите текст сообщения..."
+                  rows={4}
+                  data-testid="textarea-bulk-sms-message"
+                />
                 <p className="text-xs text-muted-foreground">
-                  1 — подтвердить, 2 — отменить, 3 — перезвонить
+                  {bulkSmsMessage.length} символов
                 </p>
               </div>
-              <Switch
-                id="bulk-auto-actions"
-                checked={bulkEnableAutoActions}
-                onCheckedChange={setBulkEnableAutoActions}
-                data-testid="switch-bulk-auto-actions"
-              />
-            </div>
-          </div>
 
-          <DialogFooter>
-            <Button
-              variant="outline"
-              onClick={() => setBulkSmsDialogOpen(false)}
-              data-testid="button-cancel-bulk-sms"
-            >
-              Отмена
-            </Button>
-            <Button
-              onClick={handleSendBulkSms}
-              disabled={!bulkSmsMessage.trim() || sendBulkSmsMutation.isPending}
-              data-testid="button-confirm-bulk-send-sms"
-            >
-              {sendBulkSmsMutation.isPending ? (
-                <>
-                  <RefreshCw className="h-4 w-4 mr-2 animate-spin" />
-                  Отправка...
-                </>
-              ) : (
-                <>
-                  <Send className="h-4 w-4 mr-2" />
-                  Отправить всем ({waitingBookingsWithPhone.length})
-                </>
-              )}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+              <div className="flex items-center justify-between p-3 bg-muted/50 rounded-lg border">
+                <div className="space-y-0.5">
+                  <label htmlFor="bulk-auto-actions" className="text-sm font-medium cursor-pointer">
+                    Автоматические ответы
+                  </label>
+                  <p className="text-xs text-muted-foreground">
+                    1 — подтвердить, 2 — отменить, 3 — перезвонить
+                  </p>
+                </div>
+                <Switch
+                  id="bulk-auto-actions"
+                  checked={bulkEnableAutoActions}
+                  onCheckedChange={setBulkEnableAutoActions}
+                  data-testid="switch-bulk-auto-actions"
+                />
+              </div>
+            </div>
+
+            <DialogFooter>
+              <Button
+                variant="outline"
+                onClick={() => setBulkSmsDialogOpen(false)}
+                data-testid="button-cancel-bulk-sms"
+              >
+                Отмена
+              </Button>
+              <Button
+                onClick={handleSendBulkSms}
+                disabled={!bulkSmsMessage.trim() || sendBulkSmsMutation.isPending}
+                data-testid="button-confirm-bulk-send-sms"
+              >
+                {sendBulkSmsMutation.isPending ? (
+                  <>
+                    <RefreshCw className="h-4 w-4 mr-2 animate-spin" />
+                    Отправка...
+                  </>
+                ) : (
+                  <>
+                    <Send className="h-4 w-4 mr-2" />
+                    Отправить всем ({waitingBookingsWithPhone.length})
+                  </>
+                )}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+      )}
 
       {/* SMS Confirmation Dialog */}
       <Dialog open={confirmSmsDialogOpen} onOpenChange={(open) => {
