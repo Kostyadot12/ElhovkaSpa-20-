@@ -1939,6 +1939,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   }
 
   // Internal function to sync SMS (used by both API endpoint and auto-polling)
+  let smsSyncStructureLogged = false;
   async function syncReceivedSmsInternal(): Promise<{ total: number; new: number }> {
     const apiKey = process.env.TEXTBEE_API_KEY;
     const deviceId = process.env.TEXTBEE_DEVICE_ID;
@@ -1965,6 +1966,12 @@ export async function registerRoutes(app: Express): Promise<Server> {
     const receivedMessages = textbeeResult.data || [];
     let newCount = 0;
     
+    // Log first message structure once for debugging (to find direction/type field)
+    if (receivedMessages.length > 0 && !smsSyncStructureLogged) {
+      console.log('[SMS Sync] Sample message structure:', JSON.stringify(receivedMessages[0], null, 2));
+      smsSyncStructureLogged = true;
+    }
+    
     for (const msg of receivedMessages) {
       const senderPhone = msg.sender || msg.from || '';
       const normalizedPhone = senderPhone.replace(/\D/g, '');
@@ -1973,30 +1980,42 @@ export async function registerRoutes(app: Express): Promise<Server> {
       
       if (!normalizedPhone || !messageText) continue;
       
-      // Check if message already exists
+      // Skip outgoing messages if TextBee provides type/direction field
+      const msgType = msg.type || msg.direction || msg.messageType;
+      if (msgType === 'outgoing' || msgType === 'sent' || msgType === 'outbox') {
+        continue;
+      }
+      
+      // Check if message already exists by textbeeMessageId only
       const existingMessages = await storage.getSmsMessages({ phone: normalizedPhone });
-      const alreadyExists = existingMessages.some(m => 
-        m.textbeeMessageId === messageId || 
-        (m.message === messageText && m.phone === normalizedPhone)
+      
+      // Check 1: Same textbeeMessageId
+      const existsByMessageId = messageId && existingMessages.some(m => m.textbeeMessageId === messageId);
+      
+      // Check 2: Same text already exists as OUTGOING (prevent duplicating our own messages)
+      const existsAsOutgoing = existingMessages.some(m => 
+        m.direction === 'outgoing' && m.message === messageText
       );
       
-      if (!alreadyExists) {
-        const client = await storage.searchClientByPhone(normalizedPhone);
-        
-        await storage.createSmsMessage({
-          phone: normalizedPhone,
-          message: messageText,
-          direction: 'incoming',
-          status: 'delivered',
-          clientName: client?.name || null,
-          clientId: client?.id || null,
-          textbeeMessageId: messageId,
-        });
-        newCount++;
-        
-        // Process auto-action for digit responses
-        await processAutoAction(normalizedPhone, messageText);
+      if (existsByMessageId || existsAsOutgoing) {
+        continue;
       }
+      
+      const client = await storage.searchClientByPhone(normalizedPhone);
+      
+      await storage.createSmsMessage({
+        phone: normalizedPhone,
+        message: messageText,
+        direction: 'incoming',
+        status: 'delivered',
+        clientName: client?.name || null,
+        clientId: client?.id || null,
+        textbeeMessageId: messageId,
+      });
+      newCount++;
+      
+      // Process auto-action for digit responses
+      await processAutoAction(normalizedPhone, messageText);
     }
 
     return { total: receivedMessages.length, new: newCount };
