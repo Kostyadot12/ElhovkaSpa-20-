@@ -21,9 +21,10 @@ interface BookingDetailDialogProps {
   booking: BookingRecord | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  timezoneOffset?: number;
 }
 
-export function BookingDetailDialog({ booking, open, onOpenChange }: BookingDetailDialogProps) {
+export function BookingDetailDialog({ booking, open, onOpenChange, timezoneOffset = 3 }: BookingDetailDialogProps) {
   const { toast } = useToast();
   const [rescheduleOpen, setRescheduleOpen] = useState(false);
 
@@ -174,7 +175,7 @@ export function BookingDetailDialog({ booking, open, onOpenChange }: BookingDeta
                   <Calendar className="h-5 w-5 text-muted-foreground" />
                   <div>
                     <p className="font-medium" data-testid="text-booking-date">
-                      {formatBookingFullDate(booking.datetime)}
+                      {formatBookingFullDate(booking.datetime, timezoneOffset)}
                     </p>
                     <p className="text-sm text-muted-foreground">
                       Создано: {booking.create_date}
@@ -185,7 +186,7 @@ export function BookingDetailDialog({ booking, open, onOpenChange }: BookingDeta
                   <Clock className="h-5 w-5 text-muted-foreground" />
                   <div>
                     <p className="font-medium font-mono" data-testid="text-booking-time">
-                      {formatBookingTime(booking.datetime)}
+                      {formatBookingTime(booking.datetime, timezoneOffset)}
                     </p>
                     <p className="text-sm text-muted-foreground">
                       Длительность: {booking.seance_length} минут

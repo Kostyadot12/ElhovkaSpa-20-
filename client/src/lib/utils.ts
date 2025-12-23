@@ -18,10 +18,14 @@ export function maskPhone(phone: string): string {
 
 /**
  * Форматирует время записи в HH:mm
- * YClients datetime уже хранит локальное время филиала, конвертация не нужна
+ * YClients datetime хранит UTC время, нужно добавить offset часового пояса филиала
+ * @param unixTimestamp Unix timestamp datetime записи
+ * @param timezoneOffset Смещение часового пояса филиала (3 = Москва, 5 = Уфа)
  */
-export function formatBookingTime(unixTimestamp: number): string {
-  const date = new Date(unixTimestamp * 1000);
+export function formatBookingTime(unixTimestamp: number, timezoneOffset: number = 3): string {
+  // Добавляем offset филиала к UTC времени
+  const localTimestamp = unixTimestamp + (timezoneOffset * 3600);
+  const date = new Date(localTimestamp * 1000);
   const hours = date.getUTCHours().toString().padStart(2, '0');
   const minutes = date.getUTCMinutes().toString().padStart(2, '0');
   return `${hours}:${minutes}`;
@@ -29,10 +33,13 @@ export function formatBookingTime(unixTimestamp: number): string {
 
 /**
  * Форматирует дату записи
- * YClients datetime уже хранит локальное время филиала, конвертация не нужна
+ * @param unixTimestamp Unix timestamp datetime записи  
+ * @param timezoneOffset Смещение часового пояса филиала (3 = Москва, 5 = Уфа)
+ * @param formatStr Формат даты для date-fns
  */
-export function formatBookingDate(unixTimestamp: number, formatStr: string = "d MMM"): string {
-  const date = new Date(unixTimestamp * 1000);
+export function formatBookingDate(unixTimestamp: number, timezoneOffset: number = 3, formatStr: string = "d MMM"): string {
+  const localTimestamp = unixTimestamp + (timezoneOffset * 3600);
+  const date = new Date(localTimestamp * 1000);
   const year = date.getUTCFullYear();
   const month = date.getUTCMonth();
   const day = date.getUTCDate();
@@ -42,10 +49,12 @@ export function formatBookingDate(unixTimestamp: number, formatStr: string = "d 
 
 /**
  * Форматирует полную дату записи (день недели, число, месяц, год)
- * YClients datetime уже хранит локальное время филиала, конвертация не нужна
+ * @param unixTimestamp Unix timestamp datetime записи
+ * @param timezoneOffset Смещение часового пояса филиала (3 = Москва, 5 = Уфа)
  */
-export function formatBookingFullDate(unixTimestamp: number): string {
-  const date = new Date(unixTimestamp * 1000);
+export function formatBookingFullDate(unixTimestamp: number, timezoneOffset: number = 3): string {
+  const localTimestamp = unixTimestamp + (timezoneOffset * 3600);
+  const date = new Date(localTimestamp * 1000);
   const year = date.getUTCFullYear();
   const month = date.getUTCMonth();
   const day = date.getUTCDate();

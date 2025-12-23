@@ -134,6 +134,11 @@ export default function Confirmations() {
   const companies = companiesResponse?.data || [];
   const companyMap = new Map(companies.map(c => [c.id, c.shortTitle || c.publicTitle || c.title]));
   const companyDataMap = new Map(companies.map(c => [c.id, c]));
+  
+  const getTimezoneOffset = (companyId: number): number => {
+    const company = companyDataMap.get(companyId);
+    return company?.timezoneOffset ?? 3;
+  };
 
   const substituteMacros = (template: string, booking: BookingRecord): string => {
     const clientName = booking.client?.name || booking.clients?.[0]?.name || "Клиент";
@@ -142,8 +147,9 @@ export default function Confirmations() {
     const servicePrice = booking.services?.[0]?.cost || 0;
     const formattedPrice = servicePrice > 0 ? `${servicePrice} ₽` : "";
     
-    const formattedDate = formatBookingDate(booking.datetime, "d MMMM");
-    const formattedTime = formatBookingTime(booking.datetime);
+    const timezoneOffset = getTimezoneOffset(booking.company_id);
+    const formattedDate = formatBookingDate(booking.datetime, timezoneOffset, "d MMMM");
+    const formattedTime = formatBookingTime(booking.datetime, timezoneOffset);
     
     return template
       .replace(/{client_name}/g, clientName)
@@ -1079,6 +1085,7 @@ export default function Confirmations() {
             const StatusIcon = statusInfo.icon;
             const clientName = booking.client?.name || booking.clients?.[0]?.name || "Клиент не указан";
             const clientPhone = booking.client?.phone || booking.clients?.[0]?.phone || "";
+            const timezoneOffset = getTimezoneOffset(booking.company_id);
             const branchName = companyMap.get(booking.company_id) || `Филиал ${booking.company_id}`;
             const serviceName = booking.services?.[0]?.title || "Услуга не указана";
 
@@ -1139,10 +1146,10 @@ export default function Confirmations() {
                     <div className="flex items-center gap-2">
                       <Clock className="h-4 w-4 text-muted-foreground shrink-0" />
                       <span className="text-sm text-muted-foreground">
-                        {formatBookingTime(booking.datetime)}
+                        {formatBookingTime(booking.datetime, timezoneOffset)}
                       </span>
                       <span className="text-xs text-muted-foreground">
-                        {formatBookingDate(booking.datetime)}
+                        {formatBookingDate(booking.datetime, timezoneOffset)}
                       </span>
                     </div>
 
@@ -1248,6 +1255,7 @@ export default function Confirmations() {
         booking={selectedBooking}
         open={!!selectedBooking}
         onOpenChange={(open) => !open && setSelectedBooking(null)}
+        timezoneOffset={selectedBooking ? getTimezoneOffset(selectedBooking.company_id) : 3}
       />
 
       <Dialog open={smsDialogOpen} onOpenChange={setSmsDialogOpen}>
