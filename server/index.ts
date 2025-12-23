@@ -1,31 +1,8 @@
 import express, { type Request, Response, NextFunction } from "express";
-import session from "express-session";
 import { registerRoutes } from "./routes";
 import { setupVite, serveStatic, log } from "./vite";
 
 const app = express();
-
-declare module 'express-session' {
-  interface SessionData {
-    isAuthenticated?: boolean;
-    username?: string;
-  }
-}
-
-import crypto from 'crypto';
-const sessionSecret = process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
-
-app.use(session({
-  secret: sessionSecret,
-  resave: false,
-  saveUninitialized: false,
-  cookie: {
-    secure: false, // Set to false for Replit environment
-    httpOnly: true,
-    sameSite: 'lax',
-    maxAge: 24 * 60 * 60 * 1000, // 24 hours
-  },
-}));
 
 // Trust proxy for Replit environment (needed for rate limiting)
 app.set("trust proxy", 1);

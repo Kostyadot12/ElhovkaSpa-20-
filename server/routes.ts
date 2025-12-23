@@ -112,25 +112,6 @@ const costlyLimiter = rateLimit({
   legacyHeaders: false,
 });
 
-const authLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000, // 15 minutes
-  max: 10, // 10 login attempts per 15 minutes
-  message: "Слишком много попыток входа. Попробуйте позже.",
-  standardHeaders: true,
-  legacyHeaders: false,
-});
-
-// Middleware to require authentication
-function requireAuth(req: any, res: any, next: any) {
-  if (req.session?.isAuthenticated) {
-    return next();
-  }
-  return res.status(401).json({
-    success: false,
-    message: "Требуется авторизация",
-  });
-}
-
 export async function registerRoutes(app: Express): Promise<Server> {
   // Apply general rate limiter to all API routes
   app.use("/api", generalLimiter);
@@ -143,79 +124,6 @@ export async function registerRoutes(app: Express): Promise<Server> {
         companyId: process.env.YCLIENTS_COMPANY_ID || null,
       },
     });
-  });
-
-  // ==================== AUTH ENDPOINTS ====================
-  
-  // Check authentication status
-  app.get("/api/auth/check", (req, res) => {
-    res.json({
-      success: true,
-      data: {
-        isAuthenticated: !!req.session?.isAuthenticated,
-        username: req.session?.username || null,
-      },
-    });
-  });
-
-  // Login
-  app.post("/api/auth/login", authLimiter, (req, res) => {
-    const { login, password } = req.body;
-    
-    const adminLogin = process.env.ADMIN_LOGIN;
-    const adminPassword = process.env.ADMIN_PASSWORD;
-    
-    if (!adminLogin || !adminPassword) {
-      return res.status(500).json({
-        success: false,
-        message: "Учетные данные администратора не настроены",
-      });
-    }
-    
-    if (login === adminLogin && password === adminPassword) {
-      req.session.isAuthenticated = true;
-      req.session.username = login;
-      
-      return res.json({
-        success: true,
-        data: {
-          isAuthenticated: true,
-          username: login,
-        },
-      });
-    }
-    
-    return res.status(401).json({
-      success: false,
-      message: "Неверный логин или пароль",
-    });
-  });
-
-  // Logout
-  app.post("/api/auth/logout", (req, res) => {
-    req.session.destroy((err) => {
-      if (err) {
-        return res.status(500).json({
-          success: false,
-          message: "Ошибка при выходе",
-        });
-      }
-      res.json({
-        success: true,
-        data: { isAuthenticated: false },
-      });
-    });
-  });
-
-  // ==================== END AUTH ENDPOINTS ====================
-
-  // Apply authentication requirement to all other routes
-  app.use("/api", (req, res, next) => {
-    // Skip auth check for auth endpoints and public config
-    if (req.path.startsWith('/auth/') || req.path === '/config') {
-      return next();
-    }
-    return requireAuth(req, res, next);
   });
   
   // Загрузить записи за диапазон дат с API (с пагинацией) - SSE для прогресса
