@@ -10,10 +10,8 @@ import { Button } from "@/components/ui/button";
 import { BookingStatusBadge } from "./booking-status-badge";
 import { BookingRecord, getBookingStatus } from "@shared/schema";
 import { Calendar, Clock, User, Phone, Mail, MessageSquare, Banknote, Check, X, CalendarClock, Loader2 } from "lucide-react";
-import { format } from "date-fns";
-import { ru } from "date-fns/locale";
 import { Separator } from "@/components/ui/separator";
-import { maskPhone } from "@/lib/utils";
+import { maskPhone, formatBookingTime, formatBookingFullDate } from "@/lib/utils";
 import { useMutation } from "@tanstack/react-query";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
@@ -67,7 +65,6 @@ export function BookingDetailDialog({ booking, open, onOpenChange }: BookingDeta
   const clientName = booking.client?.name || booking.clients?.[0]?.name || "Клиент не указан";
   const client = booking.client || booking.clients?.[0];
   const clientInitials = clientName.split(" ").map(n => n[0]).join("").toUpperCase().slice(0, 2);
-  const bookingDate = new Date(booking.datetime * 1000);
   const staffInitials = booking.staff?.name.split(" ").map(n => n[0]).join("").toUpperCase().slice(0, 2) || "??";
   const totalCost = booking.services?.reduce((sum, s) => sum + (s.cost || 0), 0) || 0;
 
@@ -177,7 +174,7 @@ export function BookingDetailDialog({ booking, open, onOpenChange }: BookingDeta
                   <Calendar className="h-5 w-5 text-muted-foreground" />
                   <div>
                     <p className="font-medium" data-testid="text-booking-date">
-                      {format(bookingDate, "EEEE, d MMMM yyyy", { locale: ru })}
+                      {formatBookingFullDate(booking.datetime)}
                     </p>
                     <p className="text-sm text-muted-foreground">
                       Создано: {booking.create_date}
@@ -188,7 +185,7 @@ export function BookingDetailDialog({ booking, open, onOpenChange }: BookingDeta
                   <Clock className="h-5 w-5 text-muted-foreground" />
                   <div>
                     <p className="font-medium font-mono" data-testid="text-booking-time">
-                      {format(bookingDate, "HH:mm")}
+                      {formatBookingTime(booking.datetime)}
                     </p>
                     <p className="text-sm text-muted-foreground">
                       Длительность: {booking.seance_length} минут
