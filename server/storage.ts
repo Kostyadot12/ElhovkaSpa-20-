@@ -336,6 +336,21 @@ export class DbStorage implements IStorage {
   async upsertBookings(bookingRecords: BookingRecord[]): Promise<Booking[]> {
     if (bookingRecords.length === 0) return [];
 
+    // Get current attendance values BEFORE upsert to detect downgrades
+    const bookingIds = bookingRecords.map(b => b.id);
+    const previousAttendance = new Map<number, number>();
+    
+    if (bookingIds.length > 0) {
+      const existingBookings = await db
+        .select({ id: bookings.id, attendance: bookings.attendance })
+        .from(bookings)
+        .where(inArray(bookings.id, bookingIds));
+      
+      for (const b of existingBookings) {
+        previousAttendance.set(b.id, b.attendance ?? 0);
+      }
+    }
+
     const bookingsData = bookingRecords.map(bookingRecord => ({
       id: bookingRecord.id,
       companyId: bookingRecord.company_id,
@@ -397,6 +412,25 @@ export class DbStorage implements IStorage {
         .returning();
       
       results.push(...batchResults);
+    }
+
+    // Reset clientResponse in smsMessages for bookings where attendance CHANGED to waiting (0)
+    // This ensures cards move back to confirmation section when status is reset in YClients
+    // Only reset if there was an actual downgrade (previous attendance != 0, new attendance == 0)
+    const downgradedIds = bookingRecords
+      .filter(b => {
+        const prevAtt = previousAttendance.get(b.id);
+        // Downgrade: was confirmed (2) or attended (1), now waiting (0)
+        return b.attendance === 0 && prevAtt !== undefined && prevAtt !== 0;
+      })
+      .map(b => b.id);
+    
+    if (downgradedIds.length > 0) {
+      await db
+        .update(smsMessages)
+        .set({ clientResponse: null })
+        .where(inArray(smsMessages.bookingId, downgradedIds));
+      console.log(`[Sync] Reset clientResponse for ${downgradedIds.length} downgraded bookings:`, downgradedIds);
     }
 
     // Parse and save goods_transactions from all booking records
