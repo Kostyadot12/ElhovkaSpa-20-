@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { Switch, Route } from "wouter";
 import { queryClient } from "./lib/queryClient";
 import { QueryClientProvider } from "@tanstack/react-query";
@@ -8,6 +9,11 @@ import { ThemeProvider } from "@/components/theme-provider";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { AppSidebar } from "@/components/app-sidebar";
 import { useNotifications, NotificationsProvider } from "@/hooks/use-notifications";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Button } from "@/components/ui/button";
+import { Label } from "@/components/ui/label";
+import { LogIn } from "lucide-react";
 import Confirmations from "@/pages/confirmations";
 import Successful from "@/pages/successful";
 import Transfers from "@/pages/transfers";
@@ -67,14 +73,70 @@ function NotificationsWrapper({ children }: { children: React.ReactNode }) {
   );
 }
 
+function LoginModal({ open, onLogin }: { open: boolean; onLogin: () => void }) {
+  const [login, setLogin] = useState("");
+  const [password, setPassword] = useState("");
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    onLogin();
+  };
+
+  return (
+    <Dialog open={open}>
+      <DialogContent className="sm:max-w-[400px]" hideCloseButton>
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2">
+            <LogIn className="h-5 w-5" />
+            Вход в систему
+          </DialogTitle>
+        </DialogHeader>
+        <form onSubmit={handleSubmit} className="space-y-4">
+          <div className="space-y-2">
+            <Label htmlFor="login">Логин</Label>
+            <Input
+              id="login"
+              type="text"
+              value={login}
+              onChange={(e) => setLogin(e.target.value)}
+              placeholder="Введите логин"
+              data-testid="input-login"
+            />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="password">Пароль</Label>
+            <Input
+              id="password"
+              type="password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              placeholder="Введите пароль"
+              data-testid="input-password"
+            />
+          </div>
+          <Button type="submit" className="w-full" data-testid="button-login">
+            <LogIn className="h-4 w-4 mr-2" />
+            Войти
+          </Button>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 export default function App() {
+  const [isLoggedIn, setIsLoggedIn] = useState(false);
+
   return (
     <QueryClientProvider client={queryClient}>
       <ThemeProvider defaultTheme="light">
         <TooltipProvider>
-          <NotificationsWrapper>
-            <AppLayout />
-          </NotificationsWrapper>
+          <LoginModal open={!isLoggedIn} onLogin={() => setIsLoggedIn(true)} />
+          {isLoggedIn && (
+            <NotificationsWrapper>
+              <AppLayout />
+            </NotificationsWrapper>
+          )}
           <Toaster />
         </TooltipProvider>
       </ThemeProvider>
