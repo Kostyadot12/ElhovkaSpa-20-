@@ -76,10 +76,16 @@ function NotificationsWrapper({ children }: { children: React.ReactNode }) {
 function LoginModal({ open, onLogin }: { open: boolean; onLogin: () => void }) {
   const [login, setLogin] = useState("");
   const [password, setPassword] = useState("");
+  const [error, setError] = useState("");
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    onLogin();
+    if (login === "mltop123" && password === "mltop123") {
+      setError("");
+      onLogin();
+    } else {
+      setError("Неверный логин или пароль");
+    }
   };
 
   return (
@@ -114,6 +120,11 @@ function LoginModal({ open, onLogin }: { open: boolean; onLogin: () => void }) {
               data-testid="input-password"
             />
           </div>
+          {error && (
+            <p className="text-sm text-destructive text-center" data-testid="text-login-error">
+              {error}
+            </p>
+          )}
           <Button type="submit" className="w-full" data-testid="button-login">
             <LogIn className="h-4 w-4 mr-2" />
             Войти
