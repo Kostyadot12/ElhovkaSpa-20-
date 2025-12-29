@@ -10,8 +10,10 @@ import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { useToast } from "@/hooks/use-toast";
-import { Copy, Plus, Pencil, Trash2, MessageSquare } from "lucide-react";
+import { Copy, Plus, Pencil, Trash2, MessageSquare, Webhook, Wifi, WifiOff, Smartphone, ExternalLink, CheckCircle2, XCircle } from "lucide-react";
 import type { SmsTemplate, SmsAutoReplyTemplate } from "@shared/schema";
+
+const WEBHOOK_URL = "https://yclients-dashboard-kirillshavkunov.replit.app/api/sms/webhook";
 
 const AVAILABLE_MACROS = [
   { name: "{client_name}", description: "Имя клиента" },
@@ -50,6 +52,20 @@ export default function SmsSettings() {
     queryKey: ['/api/sms/auto-replies'],
   });
   const autoReplies = autoRepliesResponse?.data || [];
+
+  const { data: textbeeStatusResponse, isLoading: statusLoading } = useQuery<{ 
+    success: boolean; 
+    data: { 
+      connected: boolean; 
+      testMode: boolean; 
+      deviceId?: string; 
+      message: string;
+    } 
+  }>({
+    queryKey: ['/api/sms/status'],
+    staleTime: 1000 * 60 * 5,
+  });
+  const textbeeStatus = textbeeStatusResponse?.data;
 
   const createTemplateMutation = useMutation({
     mutationFn: async (data: { name: string; content: string }) => {
@@ -127,6 +143,122 @@ export default function SmsSettings() {
         <h1 className="text-3xl font-bold" data-testid="text-page-title">Настройки SMS</h1>
         <p className="text-muted-foreground mt-2">Управление шаблонами и макросами для SMS-сообщений</p>
       </div>
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            <Webhook className="h-5 w-5" />
+            Подключение TextBee
+          </CardTitle>
+          <CardDescription>
+            Настройки подключения к SMS-шлюзу TextBee для отправки и получения сообщений
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <div className="flex items-center gap-3 p-3 border rounded-lg">
+            {statusLoading ? (
+              <div className="text-muted-foreground">Проверка подключения...</div>
+            ) : textbeeStatus?.connected ? (
+              <>
+                <CheckCircle2 className="h-5 w-5 text-green-500 shrink-0" />
+                <div className="flex-1">
+                  <div className="font-medium text-green-600">Подключено</div>
+                  <div className="text-sm text-muted-foreground">SMS-шлюз работает</div>
+                </div>
+                <Badge variant="secondary" className="shrink-0">
+                  <Wifi className="h-3 w-3 mr-1" />
+                  Online
+                </Badge>
+              </>
+            ) : (
+              <>
+                <XCircle className="h-5 w-5 text-destructive shrink-0" />
+                <div className="flex-1">
+                  <div className="font-medium text-destructive">Не подключено</div>
+                  <div className="text-sm text-muted-foreground">
+                    {textbeeStatus?.testMode ? "Тестовый режим - API ключи не настроены" : textbeeStatus?.message}
+                  </div>
+                </div>
+                <Badge variant="outline" className="shrink-0">
+                  <WifiOff className="h-3 w-3 mr-1" />
+                  Offline
+                </Badge>
+              </>
+            )}
+          </div>
+          
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="space-y-2">
+              <Label className="flex items-center gap-2">
+                <Webhook className="h-4 w-4" />
+                Webhook URL
+              </Label>
+              <div className="flex gap-2">
+                <Input 
+                  value={WEBHOOK_URL} 
+                  readOnly 
+                  className="font-mono text-xs"
+                  data-testid="input-webhook-url"
+                />
+                <Button 
+                  size="icon" 
+                  variant="outline"
+                  onClick={() => copyToClipboard(WEBHOOK_URL)}
+                  data-testid="button-copy-webhook"
+                >
+                  <Copy className="h-4 w-4" />
+                </Button>
+              </div>
+              <p className="text-xs text-muted-foreground">
+                Укажите этот URL в настройках TextBee для получения входящих SMS
+              </p>
+            </div>
+            
+            <div className="space-y-2">
+              <Label className="flex items-center gap-2">
+                <Smartphone className="h-4 w-4" />
+                Device ID
+              </Label>
+              <div className="flex gap-2">
+                <Input 
+                  value={textbeeStatus?.deviceId || "Не настроено"} 
+                  readOnly 
+                  className="font-mono text-xs"
+                  data-testid="input-device-id"
+                />
+                {textbeeStatus?.deviceId && (
+                  <Button 
+                    size="icon" 
+                    variant="outline"
+                    onClick={() => copyToClipboard(textbeeStatus.deviceId || "")}
+                    data-testid="button-copy-device-id"
+                  >
+                    <Copy className="h-4 w-4" />
+                  </Button>
+                )}
+              </div>
+              <p className="text-xs text-muted-foreground">
+                ID устройства из приложения TextBee (настраивается в Secrets)
+              </p>
+            </div>
+          </div>
+          
+          <div className="flex items-center gap-2 pt-2">
+            <Button 
+              variant="outline" 
+              size="sm"
+              onClick={() => window.open('https://textbee.dev', '_blank')}
+              data-testid="button-open-textbee"
+            >
+              <ExternalLink className="h-4 w-4 mr-2" />
+              Открыть TextBee
+            </Button>
+            <span className="text-xs text-muted-foreground">
+              API ключ и Device ID настраиваются через Secrets в панели Replit
+            </span>
+          </div>
+        </CardContent>
+      </Card>
 
       <Card>
         <CardHeader>
