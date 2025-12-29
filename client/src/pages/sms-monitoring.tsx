@@ -1,7 +1,7 @@
 import { useState, useEffect, useMemo } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useSearch, useLocation } from "wouter";
-import { MessageSquare, Webhook, Settings, Send, ArrowUpRight, ArrowDownLeft, Percent, MessageCircle, Phone, Copy, Check, Wifi, WifiOff, Plus, Trash2, RefreshCw, User, Download, Loader2, ExternalLink } from "lucide-react";
+import { MessageSquare, Webhook, Send, ArrowUpRight, ArrowDownLeft, Percent, MessageCircle, Phone, Copy, Check, RefreshCw, Loader2, ExternalLink, Wifi, WifiOff, Download, User } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -10,13 +10,10 @@ import { Textarea } from "@/components/ui/textarea";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
-import { Separator } from "@/components/ui/separator";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
-import { SmsTemplate, SmsMessage, BookingRecord, Company, SmsAutoReplyTemplate } from "@shared/schema";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { SmsMessage, BookingRecord } from "@shared/schema";
 import { BookingDetailDialog } from "@/components/booking-detail-dialog";
 
 interface ClientInfo {
@@ -61,9 +58,6 @@ export default function SmsMonitoring() {
   const [selectedPhone, setSelectedPhone] = useState<string | null>(null);
   const [messageInput, setMessageInput] = useState('');
   const [copied, setCopied] = useState(false);
-  const [templateDialogOpen, setTemplateDialogOpen] = useState(false);
-  const [newTemplateName, setNewTemplateName] = useState('');
-  const [newTemplateContent, setNewTemplateContent] = useState('');
   const [bookingDialogOpen, setBookingDialogOpen] = useState(false);
   const [selectedBooking, setSelectedBooking] = useState<BookingRecord | null>(null);
   const [loadingBookings, setLoadingBookings] = useState(false);
@@ -89,25 +83,7 @@ export default function SmsMonitoring() {
     refetchInterval: 5000, // Poll every 5 seconds for real-time updates
   });
 
-  // Fetch SMS templates
-  const { data: templatesResponse } = useQuery<{ success: boolean; data: SmsTemplate[] }>({
-    queryKey: ['/api/sms/templates'],
-  });
-
-  // Fetch companies for auto-reply configuration
-  const { data: companiesResponse } = useQuery<{ success: boolean; data: Company[] }>({
-    queryKey: ['/api/companies'],
-  });
-
-  // Fetch auto-reply templates configuration
-  const { data: autoRepliesResponse } = useQuery<{ success: boolean; data: SmsAutoReplyTemplate[] }>({
-    queryKey: ['/api/sms/auto-replies'],
-  });
-
   const messages = messagesResponse?.data || [];
-  const templates = templatesResponse?.data || [];
-  const companies = companiesResponse?.data || [];
-  const autoReplies = autoRepliesResponse?.data || [];
 
   // Group messages by phone into conversations
   const conversations = useMemo(() => {
@@ -188,36 +164,6 @@ export default function SmsMonitoring() {
     },
   });
 
-  // Create template mutation
-  const createTemplateMutation = useMutation({
-    mutationFn: async (data: { name: string; content: string }) => {
-      const response = await apiRequest('POST', '/api/sms/templates', data);
-      return response.json();
-    },
-    onSuccess: () => {
-      toast({ title: "Шаблон создан" });
-      setTemplateDialogOpen(false);
-      setNewTemplateName('');
-      setNewTemplateContent('');
-      queryClient.invalidateQueries({ queryKey: ['/api/sms/templates'] });
-    },
-    onError: (error: any) => {
-      toast({ title: "Ошибка", description: error.message, variant: "destructive" });
-    },
-  });
-
-  // Delete template mutation
-  const deleteTemplateMutation = useMutation({
-    mutationFn: async (id: number) => {
-      const response = await apiRequest('DELETE', `/api/sms/templates/${id}`);
-      return response.json();
-    },
-    onSuccess: () => {
-      toast({ title: "Шаблон удален" });
-      queryClient.invalidateQueries({ queryKey: ['/api/sms/templates'] });
-    },
-  });
-
   // Sync received SMS mutation
   const syncSmsMutation = useMutation({
     mutationFn: async () => {
@@ -235,27 +181,6 @@ export default function SmsMonitoring() {
       toast({ title: "Ошибка синхронизации", description: error.message, variant: "destructive" });
     },
   });
-
-  // Save auto-reply template mutation
-  const saveAutoReplyMutation = useMutation({
-    mutationFn: async (data: { companyId: number; action: string; templateId: number | null }) => {
-      const response = await apiRequest('POST', '/api/sms/auto-replies', data);
-      return response.json();
-    },
-    onSuccess: () => {
-      toast({ title: "Автоответ сохранён" });
-      queryClient.invalidateQueries({ queryKey: ['/api/sms/auto-replies'] });
-    },
-    onError: (error: any) => {
-      toast({ title: "Ошибка", description: error.message, variant: "destructive" });
-    },
-  });
-
-  // Helper to get current template for company + action
-  const getAutoReplyTemplateId = (companyId: number, action: string): number | null => {
-    const autoReply = autoReplies.find(ar => ar.companyId === companyId && ar.action === action);
-    return autoReply?.templateId ?? null;
-  };
 
   const handleSendMessage = () => {
     if (!selectedPhone || !messageInput.trim()) return;
@@ -410,10 +335,6 @@ export default function SmsMonitoring() {
           <TabsTrigger value="webhooks" data-testid="tab-webhooks">
             <Webhook className="h-4 w-4 mr-2" />
             Вебхуки
-          </TabsTrigger>
-          <TabsTrigger value="settings" data-testid="tab-settings">
-            <Settings className="h-4 w-4 mr-2" />
-            Настройки
           </TabsTrigger>
         </TabsList>
 
@@ -681,288 +602,7 @@ export default function SmsMonitoring() {
             </CardContent>
           </Card>
         </TabsContent>
-
-        <TabsContent value="settings" className="space-y-4">
-          <Card>
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2">
-                <MessageSquare className="h-5 w-5" />
-                Шаблоны сообщений
-              </CardTitle>
-              <CardDescription>
-                Управляйте шаблонами для быстрой отправки SMS
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              <Button onClick={() => setTemplateDialogOpen(true)} data-testid="button-new-template">
-                <Plus className="h-4 w-4 mr-2" />
-                Новый шаблон
-              </Button>
-
-              {templates.length === 0 ? (
-                <p className="text-muted-foreground text-center py-8">
-                  Нет шаблонов. Создайте первый шаблон для быстрой отправки SMS.
-                </p>
-              ) : (
-                <div className="space-y-3">
-                  {templates.map((template) => (
-                    <div 
-                      key={template.id} 
-                      className="flex items-start justify-between gap-4 p-4 rounded-lg border"
-                      data-testid={`template-item-${template.id}`}
-                    >
-                      <div className="flex-1 min-w-0">
-                        <h4 className="font-medium">{template.name}</h4>
-                        <p className="text-sm text-muted-foreground mt-1">{template.content}</p>
-                      </div>
-                      <Button 
-                        size="icon" 
-                        variant="ghost"
-                        onClick={() => deleteTemplateMutation.mutate(template.id)}
-                        data-testid={`button-delete-template-${template.id}`}
-                      >
-                        <Trash2 className="h-4 w-4 text-destructive" />
-                      </Button>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2">
-                <MessageCircle className="h-5 w-5" />
-                Автоответы по филиалам
-              </CardTitle>
-              <CardDescription>
-                Настройте автоматические ответы на цифровые коды для каждого филиала
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              <p className="text-sm text-muted-foreground">
-                Когда клиент отвечает цифрой (1, 2 или 3), система автоматически отправляет соответствующий шаблон в зависимости от филиала записи.
-              </p>
-              
-              {companies.length === 0 ? (
-                <p className="text-muted-foreground text-center py-4">
-                  Загрузка филиалов...
-                </p>
-              ) : (
-                <div className="space-y-4">
-                  {companies.map((company) => (
-                    <div 
-                      key={company.id} 
-                      className="p-4 rounded-lg border space-y-3"
-                      data-testid={`auto-reply-company-${company.id}`}
-                    >
-                      <h4 className="font-medium">
-                        {company.shortTitle || company.publicTitle || company.title}
-                        {company.city && <span className="text-muted-foreground ml-2">({company.city})</span>}
-                      </h4>
-                      
-                      <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                        <div className="space-y-1">
-                          <label className="text-xs text-muted-foreground">Ответ на "1" (подтверждение)</label>
-                          <Select
-                            value={getAutoReplyTemplateId(company.id, 'confirm')?.toString() || "none"}
-                            onValueChange={(value) => {
-                              saveAutoReplyMutation.mutate({
-                                companyId: company.id,
-                                action: 'confirm',
-                                templateId: value === "none" ? null : parseInt(value),
-                              });
-                            }}
-                          >
-                            <SelectTrigger data-testid={`select-auto-reply-${company.id}-confirm`}>
-                              <SelectValue placeholder="Выберите шаблон" />
-                            </SelectTrigger>
-                            <SelectContent>
-                              <SelectItem value="none">Не отправлять</SelectItem>
-                              {templates.filter(t => t.isActive).map((template) => (
-                                <SelectItem key={template.id} value={template.id.toString()}>
-                                  {template.name}
-                                </SelectItem>
-                              ))}
-                            </SelectContent>
-                          </Select>
-                        </div>
-                        
-                        <div className="space-y-1">
-                          <label className="text-xs text-muted-foreground">Ответ на "2" (перенос)</label>
-                          <Select
-                            value={getAutoReplyTemplateId(company.id, 'transfer')?.toString() || "none"}
-                            onValueChange={(value) => {
-                              saveAutoReplyMutation.mutate({
-                                companyId: company.id,
-                                action: 'transfer',
-                                templateId: value === "none" ? null : parseInt(value),
-                              });
-                            }}
-                          >
-                            <SelectTrigger data-testid={`select-auto-reply-${company.id}-transfer`}>
-                              <SelectValue placeholder="Выберите шаблон" />
-                            </SelectTrigger>
-                            <SelectContent>
-                              <SelectItem value="none">Не отправлять</SelectItem>
-                              {templates.filter(t => t.isActive).map((template) => (
-                                <SelectItem key={template.id} value={template.id.toString()}>
-                                  {template.name}
-                                </SelectItem>
-                              ))}
-                            </SelectContent>
-                          </Select>
-                        </div>
-                        
-                        <div className="space-y-1">
-                          <label className="text-xs text-muted-foreground">Ответ на "3" (позвонить)</label>
-                          <Select
-                            value={getAutoReplyTemplateId(company.id, 'cancel')?.toString() || "none"}
-                            onValueChange={(value) => {
-                              saveAutoReplyMutation.mutate({
-                                companyId: company.id,
-                                action: 'cancel',
-                                templateId: value === "none" ? null : parseInt(value),
-                              });
-                            }}
-                          >
-                            <SelectTrigger data-testid={`select-auto-reply-${company.id}-cancel`}>
-                              <SelectValue placeholder="Выберите шаблон" />
-                            </SelectTrigger>
-                            <SelectContent>
-                              <SelectItem value="none">Не отправлять</SelectItem>
-                              {templates.filter(t => t.isActive).map((template) => (
-                                <SelectItem key={template.id} value={template.id.toString()}>
-                                  {template.name}
-                                </SelectItem>
-                              ))}
-                            </SelectContent>
-                          </Select>
-                        </div>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2">
-                <Settings className="h-5 w-5" />
-                Настройки шлюза
-              </CardTitle>
-              <CardDescription>
-                Настройте подключение к TextBee
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-6">
-              {connectionStatus.connected ? (
-                <div className="flex items-center gap-3 p-4 rounded-lg bg-green-500/10 border border-green-500/20">
-                  <Wifi className="h-5 w-5 text-green-600" />
-                  <div>
-                    <p className="font-medium text-green-700 dark:text-green-400">Подключено</p>
-                    <p className="text-sm text-muted-foreground">
-                      Ваше устройство подключено и готово к отправке SMS
-                    </p>
-                  </div>
-                </div>
-              ) : (
-                <div className="flex items-center gap-3 p-4 rounded-lg bg-yellow-500/10 border border-yellow-500/20">
-                  <WifiOff className="h-5 w-5 text-yellow-600" />
-                  <div>
-                    <p className="font-medium text-yellow-700 dark:text-yellow-400">
-                      {connectionStatus.testMode ? "Тестовый режим" : "Отключено"}
-                    </p>
-                    <p className="text-sm text-muted-foreground">
-                      {connectionStatus.message}
-                    </p>
-                  </div>
-                </div>
-              )}
-
-              <Separator />
-
-              <div className="space-y-4">
-                <div>
-                  <label className="text-sm font-medium mb-2 block">ID устройства</label>
-                  <div className="flex gap-2">
-                    <Input 
-                      value={connectionStatus.deviceId || "Не настроено"} 
-                      readOnly 
-                      className="font-mono"
-                      data-testid="input-device-id"
-                    />
-                    <Button 
-                      size="icon" 
-                      variant="outline"
-                      onClick={() => {
-                        if (connectionStatus.deviceId) {
-                          navigator.clipboard.writeText(connectionStatus.deviceId);
-                          toast({ title: "Скопировано" });
-                        }
-                      }}
-                      disabled={!connectionStatus.deviceId}
-                      data-testid="button-copy-device-id"
-                    >
-                      <Copy className="h-4 w-4" />
-                    </Button>
-                  </div>
-                </div>
-              </div>
-            </CardContent>
-          </Card>
-        </TabsContent>
       </Tabs>
-
-      <Dialog open={templateDialogOpen} onOpenChange={setTemplateDialogOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Новый шаблон</DialogTitle>
-          </DialogHeader>
-          <div className="space-y-4">
-            <div>
-              <label className="text-sm font-medium mb-2 block">Название</label>
-              <Input
-                value={newTemplateName}
-                onChange={(e) => setNewTemplateName(e.target.value)}
-                placeholder="Например: Подтверждение записи"
-                data-testid="input-new-template-name"
-              />
-            </div>
-            <div>
-              <label className="text-sm font-medium mb-2 block">Текст сообщения</label>
-              <Textarea
-                value={newTemplateContent}
-                onChange={(e) => setNewTemplateContent(e.target.value)}
-                placeholder="Введите текст шаблона..."
-                rows={4}
-                data-testid="textarea-new-template-content"
-              />
-            </div>
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setTemplateDialogOpen(false)}>
-              Отмена
-            </Button>
-            <Button
-              onClick={() => {
-                if (newTemplateName.trim() && newTemplateContent.trim()) {
-                  createTemplateMutation.mutate({
-                    name: newTemplateName.trim(),
-                    content: newTemplateContent.trim(),
-                  });
-                }
-              }}
-              disabled={!newTemplateName.trim() || !newTemplateContent.trim() || createTemplateMutation.isPending}
-            >
-              {createTemplateMutation.isPending ? "Сохранение..." : "Сохранить"}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
 
       <BookingDetailDialog
         booking={selectedBooking}
