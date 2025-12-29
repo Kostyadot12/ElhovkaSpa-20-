@@ -21,6 +21,7 @@ import Cancellations from "@/pages/cancellations";
 import Clients from "@/pages/clients";
 import SmsMonitoring from "@/pages/sms-monitoring";
 import SmsSettings from "@/pages/sms-settings";
+import Unikalizator from "@/pages/unikalizator";
 import NotFound from "@/pages/not-found";
 
 function Router() {
@@ -33,6 +34,7 @@ function Router() {
       <Route path="/clients" component={Clients} />
       <Route path="/sms-monitoring" component={SmsMonitoring} />
       <Route path="/sms-settings" component={SmsSettings} />
+      <Route path="/unikalizator" component={Unikalizator} />
       <Route component={NotFound} />
     </Switch>
   );

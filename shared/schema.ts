@@ -568,3 +568,44 @@ export const insertSmsAutoReplyTemplateSchema = createInsertSchema(smsAutoReplyT
 
 export type InsertSmsAutoReplyTemplate = z.infer<typeof insertSmsAutoReplyTemplateSchema>;
 export type SmsAutoReplyTemplate = typeof smsAutoReplyTemplates.$inferSelect;
+
+// AI Settings (для уникализации SMS)
+export const aiSettings = pgTable("ai_settings", {
+  id: serial("id").primaryKey(),
+  provider: text("provider").notNull().default("kimi"), // "kimi" | "openai" | "anthropic"
+  model: text("model").notNull().default("kimi-k2"), // Модель ИИ
+  baseUrl: text("base_url").notNull().default("https://kimi-k2.ai/api/v1"), // Base URL для API
+  apiKeyEncrypted: text("api_key_encrypted"), // Зашифрованный API ключ (хранится на сервере)
+  isEnabled: boolean("is_enabled").default(false), // Включена ли уникализация
+  temperature: real("temperature").default(0.7), // Температура генерации
+  systemPrompt: text("system_prompt").default(
+    "Ты помощник для уникализации SMS сообщений. Перефразируй текст, сохраняя смысл и ключевую информацию (дату, время, адрес). Используй разговорный дружелюбный тон. Не добавляй новую информацию. Ответ должен быть не длиннее оригинала."
+  ),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+export const insertAiSettingsSchema = createInsertSchema(aiSettings).omit({
+  id: true,
+  updatedAt: true,
+});
+
+export type InsertAiSettings = z.infer<typeof insertAiSettingsSchema>;
+export type AiSettings = typeof aiSettings.$inferSelect;
+
+// AI Uniquify History (история уникализаций)
+export const aiUniquifyHistory = pgTable("ai_uniquify_history", {
+  id: serial("id").primaryKey(),
+  originalText: text("original_text").notNull(),
+  uniquifiedText: text("uniquified_text").notNull(),
+  model: text("model"),
+  tokensUsed: integer("tokens_used"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const insertAiUniquifyHistorySchema = createInsertSchema(aiUniquifyHistory).omit({
+  id: true,
+  createdAt: true,
+});
+
+export type InsertAiUniquifyHistory = z.infer<typeof insertAiUniquifyHistorySchema>;
+export type AiUniquifyHistory = typeof aiUniquifyHistory.$inferSelect;

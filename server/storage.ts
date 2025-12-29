@@ -23,6 +23,10 @@ import {
   type InsertSmsAutoReplyTemplate,
   type LocalClient,
   type InsertClient,
+  type AiSettings,
+  type InsertAiSettings,
+  type AiUniquifyHistory,
+  type InsertAiUniquifyHistory,
   bookings,
   goodsTransactions,
   sales,
@@ -32,7 +36,9 @@ import {
   smsMessages,
   localConfirmations,
   smsAutoReplyTemplates,
-  clients
+  clients,
+  aiSettings,
+  aiUniquifyHistory
 } from "@shared/schema";
 
 // Configure WebSocket for Neon
@@ -135,6 +141,15 @@ export interface IStorage {
   updateClientStats(clientId: number): Promise<void>;
   migrateClientsFromBookings(): Promise<{ created: number; updated: number }>;
   getClientWithBookings(clientId: number): Promise<{ client: LocalClient; bookings: Booking[] } | undefined>;
+  
+  // AI Settings methods
+  getAiSettings(): Promise<AiSettings | undefined>;
+  saveAiSettings(data: Partial<InsertAiSettings>): Promise<AiSettings>;
+  getAiApiKey(): Promise<string | null>;
+  
+  // AI Uniquify History methods
+  getAiUniquifyHistory(limit?: number): Promise<AiUniquifyHistory[]>;
+  saveAiUniquifyHistory(data: InsertAiUniquifyHistory): Promise<AiUniquifyHistory>;
 }
 
 // Helper function to convert datetime to unix timestamp
@@ -1388,6 +1403,59 @@ export class DbStorage implements IStorage {
       .orderBy(desc(bookings.datetime));
     
     return { client, bookings: clientBookings };
+  }
+
+  // AI Settings methods
+  async getAiSettings(): Promise<AiSettings | undefined> {
+    const result = await db.select().from(aiSettings).limit(1);
+    return result[0];
+  }
+
+  async saveAiSettings(data: Partial<InsertAiSettings>): Promise<AiSettings> {
+    const existing = await this.getAiSettings();
+    
+    if (existing) {
+      const result = await db.update(aiSettings)
+        .set({
+          ...data,
+          updatedAt: new Date(),
+        })
+        .where(eq(aiSettings.id, existing.id))
+        .returning();
+      return result[0];
+    } else {
+      const result = await db.insert(aiSettings)
+        .values({
+          provider: data.provider || 'kimi',
+          model: data.model || 'kimi-k2',
+          baseUrl: data.baseUrl || 'https://kimi-k2.ai/api/v1',
+          apiKeyEncrypted: data.apiKeyEncrypted || null,
+          isEnabled: data.isEnabled ?? false,
+          temperature: data.temperature ?? 0.7,
+          systemPrompt: data.systemPrompt,
+        })
+        .returning();
+      return result[0];
+    }
+  }
+
+  async getAiApiKey(): Promise<string | null> {
+    const settings = await this.getAiSettings();
+    return settings?.apiKeyEncrypted || null;
+  }
+
+  // AI Uniquify History methods
+  async getAiUniquifyHistory(limit: number = 50): Promise<AiUniquifyHistory[]> {
+    return db.select().from(aiUniquifyHistory)
+      .orderBy(desc(aiUniquifyHistory.createdAt))
+      .limit(limit);
+  }
+
+  async saveAiUniquifyHistory(data: InsertAiUniquifyHistory): Promise<AiUniquifyHistory> {
+    const result = await db.insert(aiUniquifyHistory)
+      .values(data)
+      .returning();
+    return result[0];
   }
 }
 

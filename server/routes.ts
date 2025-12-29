@@ -1,6 +1,7 @@
 import type { Express } from "express";
 import { createServer, type Server } from "http";
 import rateLimit from "express-rate-limit";
+import { encrypt, decrypt } from "./encryption";
 import { yclientsService } from "./yclients-service";
 import { storage } from "./storage";
 import { BookingFilters } from "@shared/schema";
@@ -1514,7 +1515,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // Send SMS via TextBee API
   app.post("/api/sms/send", async (req, res) => {
     try {
-      const { phone, message, bookingId, clientId, clientName, companyId, actionMappings } = req.body;
+      const { phone, message, bookingId, clientId, clientName, companyId, actionMappings, skipUniquify } = req.body;
       
       if (!phone || !message) {
         return res.status(400).json({ success: false, message: "Phone and message are required" });
@@ -1533,6 +1534,71 @@ export async function registerRoutes(app: Express): Promise<Server> {
           success: false, 
           message: "bookingId is required when actionMappings are provided" 
         });
+      }
+
+      // AI Uniquification - перефразирование сообщения через ИИ
+      let finalMessage = message;
+      let wasUniquified = false;
+      
+      if (!skipUniquify) {
+        try {
+          const aiSettings = await storage.getAiSettings();
+          if (aiSettings?.isEnabled && aiSettings?.apiKeyEncrypted) {
+            console.log(`[AI Uniquify] Processing SMS message...`);
+            
+            let decryptedKey: string;
+            try {
+              decryptedKey = decrypt(aiSettings.apiKeyEncrypted);
+            } catch (e) {
+              console.warn(`[AI Uniquify] Failed to decrypt API key, using original message`);
+              decryptedKey = '';
+            }
+            
+            if (decryptedKey) {
+              const aiResponse = await fetch(`${aiSettings.baseUrl}/chat/completions`, {
+                method: 'POST',
+                headers: {
+                  'Authorization': `Bearer ${decryptedKey}`,
+                  'Content-Type': 'application/json',
+                },
+                body: JSON.stringify({
+                  model: aiSettings.model,
+                  messages: [
+                    { role: 'system', content: aiSettings.systemPrompt || "Перефразируй текст SMS, сохраняя смысл." },
+                    { role: 'user', content: message }
+                  ],
+                  temperature: aiSettings.temperature || 0.7,
+                  max_tokens: 200,
+                }),
+              });
+            
+            if (aiResponse.ok) {
+              const aiData = await aiResponse.json();
+              const uniquifiedText = aiData.choices?.[0]?.message?.content?.trim();
+              const tokensUsed = aiData.usage?.total_tokens || 0;
+              
+              if (uniquifiedText && uniquifiedText !== message) {
+                finalMessage = uniquifiedText;
+                wasUniquified = true;
+                
+                // Сохраняем в историю
+                await storage.saveAiUniquifyHistory({
+                  originalText: message,
+                  uniquifiedText,
+                  model: aiSettings.model,
+                  tokensUsed,
+                });
+                
+                console.log(`[AI Uniquify] Message uniquified (${tokensUsed} tokens)`);
+              }
+            } else {
+              console.warn(`[AI Uniquify] API error, using original message:`, aiResponse.status);
+            }
+            }
+          }
+        } catch (aiError) {
+          console.warn(`[AI Uniquify] Error, using original message:`, aiError);
+        }
       }
 
       // Normalize phone number - ensure it starts with +7
@@ -1557,7 +1623,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         // Fallback to test mode if API credentials not configured
         const smsMessage = await storage.createSmsMessage({
           phone: normalizedPhone,
-          message,
+          message: finalMessage,
           direction: 'outgoing',
           status: 'sent',
           bookingId: bookingId || null,
@@ -1571,12 +1637,15 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
         console.log(`[TEST MODE] SMS saved (API not configured):`);
         console.log(`  To: ${normalizedPhone}`);
+        if (wasUniquified) console.log(`  [AI Uniquified]`);
         if (hasActions) console.log(`  Actions: ${JSON.stringify(actionMappings)}`);
         
         return res.json({ 
           success: true, 
           data: smsMessage,
           testMode: true,
+          wasUniquified,
+          originalMessage: wasUniquified ? message : undefined,
           message: "SMS saved (test mode - API not configured)"
         });
       }
@@ -1585,6 +1654,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const textbeeUrl = `https://api.textbee.dev/api/v1/gateway/devices/${deviceId}/send-sms`;
       
       console.log(`[TextBee] Sending SMS to ${formattedPhone}...`);
+      if (wasUniquified) console.log(`[TextBee] Message was AI-uniquified`);
       
       const textbeeResponse = await fetch(textbeeUrl, {
         method: 'POST',
@@ -1594,7 +1664,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         },
         body: JSON.stringify({
           recipients: [formattedPhone],
-          message: message,
+          message: finalMessage,
         }),
       });
 
@@ -1611,7 +1681,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       // Save message to database with success status
       const smsMessage = await storage.createSmsMessage({
         phone: normalizedPhone,
-        message,
+        message: finalMessage,
         direction: 'outgoing',
         status: 'sent',
         bookingId: bookingId || null,
@@ -1627,6 +1697,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
         success: true, 
         data: smsMessage,
         testMode: false,
+        wasUniquified,
+        originalMessage: wasUniquified ? message : undefined,
         message: "SMS отправлена успешно"
       });
     } catch (error: any) {
@@ -2280,6 +2352,216 @@ export async function registerRoutes(app: Express): Promise<Server> {
       res.json({ success: true });
     } catch (error: any) {
       res.status(500).json({ success: false, message: error.message });
+    }
+  });
+
+  // AI Uniquify Settings (уникализатор)
+  app.get("/api/ai/settings", async (req, res) => {
+    try {
+      const settings = await storage.getAiSettings();
+      if (!settings) {
+        return res.json({ 
+          success: true, 
+          data: {
+            provider: 'kimi',
+            model: 'kimi-k2',
+            baseUrl: 'https://kimi-k2.ai/api/v1',
+            isEnabled: false,
+            isConfigured: false,
+            temperature: 0.7,
+            systemPrompt: "Ты помощник для уникализации SMS сообщений. Перефразируй текст, сохраняя смысл и ключевую информацию (дату, время, адрес). Используй разговорный дружелюбный тон. Не добавляй новую информацию. Ответ должен быть не длиннее оригинала."
+          }
+        });
+      }
+      // Не возвращаем API ключ на клиент, только флаг isConfigured
+      res.json({ 
+        success: true, 
+        data: {
+          provider: settings.provider,
+          model: settings.model,
+          baseUrl: settings.baseUrl,
+          isEnabled: settings.isEnabled,
+          isConfigured: !!settings.apiKeyEncrypted,
+          temperature: settings.temperature,
+          systemPrompt: settings.systemPrompt,
+        }
+      });
+    } catch (error: any) {
+      res.status(500).json({ success: false, message: error.message });
+    }
+  });
+
+  app.post("/api/ai/settings", async (req, res) => {
+    try {
+      const { provider, model, baseUrl, apiKey, isEnabled, temperature, systemPrompt, clearApiKey } = req.body;
+      
+      const updateData: any = {};
+      if (provider !== undefined) updateData.provider = provider;
+      if (model !== undefined) updateData.model = model;
+      if (baseUrl !== undefined) updateData.baseUrl = baseUrl;
+      
+      // Обработка API ключа: можно установить новый, очистить, или оставить без изменений
+      if (clearApiKey === true) {
+        // Явная очистка ключа - также отключаем уникализацию
+        updateData.apiKeyEncrypted = null;
+        updateData.isEnabled = false;
+      } else if (apiKey !== undefined && apiKey.trim()) {
+        updateData.apiKeyEncrypted = encrypt(apiKey.trim());
+      }
+      
+      if (isEnabled !== undefined && !updateData.hasOwnProperty('isEnabled')) {
+        updateData.isEnabled = isEnabled;
+      }
+      if (temperature !== undefined) updateData.temperature = temperature;
+      if (systemPrompt !== undefined) updateData.systemPrompt = systemPrompt;
+      
+      const settings = await storage.saveAiSettings(updateData);
+      
+      res.json({ 
+        success: true, 
+        data: {
+          provider: settings.provider,
+          model: settings.model,
+          baseUrl: settings.baseUrl,
+          isEnabled: settings.isEnabled,
+          isConfigured: !!settings.apiKeyEncrypted,
+          temperature: settings.temperature,
+          systemPrompt: settings.systemPrompt,
+        }
+      });
+    } catch (error: any) {
+      res.status(500).json({ success: false, message: error.message });
+    }
+  });
+
+  // AI Uniquify - обработка текста
+  app.post("/api/ai/uniquify", async (req, res) => {
+    try {
+      const { text } = req.body;
+      
+      if (!text) {
+        return res.status(400).json({ success: false, message: "Text is required" });
+      }
+      
+      const settings = await storage.getAiSettings();
+      if (!settings?.apiKeyEncrypted) {
+        return res.status(400).json({ success: false, message: "AI API key not configured" });
+      }
+      
+      if (!settings.isEnabled) {
+        return res.status(400).json({ success: false, message: "AI uniquify is disabled" });
+      }
+      
+      // Расшифровываем API ключ
+      let decryptedKey: string;
+      try {
+        decryptedKey = decrypt(settings.apiKeyEncrypted);
+      } catch (e) {
+        return res.status(500).json({ success: false, message: "Failed to decrypt API key" });
+      }
+      
+      // Вызов Kimi API (OpenAI-совместимый)
+      const response = await fetch(`${settings.baseUrl}/chat/completions`, {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${decryptedKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          model: settings.model,
+          messages: [
+            { role: 'system', content: settings.systemPrompt || "Перефразируй текст SMS, сохраняя смысл." },
+            { role: 'user', content: text }
+          ],
+          temperature: settings.temperature || 0.7,
+          max_tokens: 200,
+        }),
+      });
+      
+      if (!response.ok) {
+        const errorText = await response.text();
+        console.error('[AI Uniquify] API error:', response.status, errorText);
+        return res.status(500).json({ success: false, message: `AI API error: ${response.status}` });
+      }
+      
+      const data = await response.json();
+      const uniquifiedText = data.choices?.[0]?.message?.content?.trim() || text;
+      const tokensUsed = data.usage?.total_tokens || 0;
+      
+      // Сохраняем в историю
+      await storage.saveAiUniquifyHistory({
+        originalText: text,
+        uniquifiedText,
+        model: settings.model,
+        tokensUsed,
+      });
+      
+      res.json({ 
+        success: true, 
+        data: {
+          original: text,
+          uniquified: uniquifiedText,
+          tokensUsed,
+        }
+      });
+    } catch (error: any) {
+      console.error('[AI Uniquify] Error:', error);
+      res.status(500).json({ success: false, message: error.message });
+    }
+  });
+
+  // AI Uniquify History
+  app.get("/api/ai/history", async (req, res) => {
+    try {
+      const limit = Number(req.query.limit) || 50;
+      const history = await storage.getAiUniquifyHistory(limit);
+      res.json({ success: true, data: history });
+    } catch (error: any) {
+      res.status(500).json({ success: false, message: error.message });
+    }
+  });
+
+  // Test AI connection
+  app.post("/api/ai/test", async (req, res) => {
+    try {
+      const settings = await storage.getAiSettings();
+      if (!settings?.apiKeyEncrypted) {
+        return res.status(400).json({ success: false, message: "API key not configured" });
+      }
+      
+      let decryptedKey: string;
+      try {
+        decryptedKey = decrypt(settings.apiKeyEncrypted);
+      } catch (e) {
+        return res.json({ success: false, message: "Failed to decrypt API key" });
+      }
+      
+      const response = await fetch(`${settings.baseUrl}/chat/completions`, {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${decryptedKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          model: settings.model,
+          messages: [
+            { role: 'user', content: 'Привет! Скажи "OK" если всё работает.' }
+          ],
+          max_tokens: 10,
+        }),
+      });
+      
+      if (!response.ok) {
+        const errorText = await response.text();
+        return res.json({ success: false, message: `API error: ${response.status}`, details: errorText });
+      }
+      
+      const data = await response.json();
+      const reply = data.choices?.[0]?.message?.content || '';
+      
+      res.json({ success: true, message: "Connection successful", reply });
+    } catch (error: any) {
+      res.json({ success: false, message: error.message });
     }
   });
 
