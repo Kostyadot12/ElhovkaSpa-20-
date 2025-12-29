@@ -155,9 +155,9 @@ export default function SmsSettings() {
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
-          <div className="flex items-center gap-3 p-3 border rounded-lg">
+          <div className="flex items-center gap-3 p-3 border rounded-lg" data-testid="status-textbee-connection">
             {statusLoading ? (
-              <div className="text-muted-foreground">Проверка подключения...</div>
+              <div className="text-muted-foreground" data-testid="status-textbee-loading">Проверка подключения...</div>
             ) : textbeeStatus?.connected ? (
               <>
                 <CheckCircle2 className="h-5 w-5 text-green-500 shrink-0" />
