@@ -1555,6 +1555,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
             }
             
             if (decryptedKey) {
+              const controller = new AbortController();
+              const timeoutId = setTimeout(() => controller.abort(), 15000); // 15s timeout
+              
               const aiResponse = await fetch(`${aiSettings.baseUrl}/chat/completions`, {
                 method: 'POST',
                 headers: {
@@ -1569,11 +1572,22 @@ export async function registerRoutes(app: Express): Promise<Server> {
                   ],
                   temperature: aiSettings.temperature || 0.7,
                   max_tokens: 200,
+                  stream: false,
                 }),
+                signal: controller.signal,
               });
+              clearTimeout(timeoutId);
             
             if (aiResponse.ok) {
-              const aiData = await aiResponse.json();
+              // Add timeout for response body reading (OpenRouter can hang)
+              const readTimeout = 10000; // 10 seconds
+              const aiDataText = await Promise.race([
+                aiResponse.text(),
+                new Promise<string>((_, reject) => 
+                  setTimeout(() => reject(new Error('Response body read timeout')), readTimeout)
+                )
+              ]);
+              const aiData = JSON.parse(aiDataText);
               const uniquifiedText = aiData.choices?.[0]?.message?.content?.trim();
               const tokensUsed = aiData.usage?.total_tokens || 0;
               
@@ -1985,13 +1999,22 @@ export async function registerRoutes(app: Express): Promise<Server> {
                       ],
                       temperature: aiSettings.temperature || 0.7,
                       max_tokens: 300,
+                      stream: false,
                     }),
                     signal: controller.signal,
                   });
                   clearTimeout(timeoutId);
                   
                   if (aiResponse.ok) {
-                    const aiData = await aiResponse.json();
+                    // Add timeout for response body reading (OpenRouter can hang)
+                    const readTimeout = 10000; // 10 seconds
+                    const aiDataText = await Promise.race([
+                      aiResponse.text(),
+                      new Promise<string>((_, reject) => 
+                        setTimeout(() => reject(new Error('Response body read timeout')), readTimeout)
+                      )
+                    ]);
+                    const aiData = JSON.parse(aiDataText);
                     const uniquified = aiData.choices?.[0]?.message?.content?.trim();
                     if (uniquified) {
                       // Verify macros are preserved
