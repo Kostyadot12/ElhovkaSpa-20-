@@ -1950,6 +1950,79 @@ export async function registerRoutes(app: Express): Promise<Server> {
             if (template && template.isActive) {
               console.log(`[Auto-Reply] Found template "${template.name}" for action "${action}"`);
               
+              // Step 1: Uniquify template via AI (preserves macros)
+              let templateContent = template.content;
+              try {
+                const aiSettings = await storage.getAiSettings();
+                if (aiSettings?.apiKeyEncrypted && aiSettings.isEnabled) {
+                  const decryptedKey = decrypt(aiSettings.apiKeyEncrypted);
+                  const templateSystemPrompt = `Ты - помощник для перефразирования SMS сообщений клиникам.
+
+ВАЖНО: При перефразировании текста ты ОБЯЗАТЕЛЬНО должен:
+1. СОХРАНИТЬ ВСЕ МАКРОСЫ без изменений: {client_name}, {visit_date}, {visit_time}, {service_title}, {service_price}, {branch_address} - эти конструкции в фигурных скобках нельзя менять, удалять или переводить
+2. Сохранить смысл сообщения
+3. Немного изменить формулировки чтобы текст был уникальным
+4. Сохранить вежливый тон
+
+Верни ТОЛЬКО перефразированный текст, без пояснений.`;
+
+                  const controller = new AbortController();
+                  const timeoutId = setTimeout(() => controller.abort(), 30000); // 30s timeout for auto-reply
+                  
+                  const aiResponse = await fetch(`${aiSettings.baseUrl}/chat/completions`, {
+                    method: 'POST',
+                    headers: {
+                      'Authorization': `Bearer ${decryptedKey}`,
+                      'Content-Type': 'application/json',
+                      'HTTP-Referer': 'https://yclients-dashboard.replit.app',
+                      'X-Title': 'YClients SMS Auto-Reply Uniquify',
+                    },
+                    body: JSON.stringify({
+                      model: aiSettings.model,
+                      messages: [
+                        { role: 'system', content: templateSystemPrompt },
+                        { role: 'user', content: template.content }
+                      ],
+                      temperature: aiSettings.temperature || 0.7,
+                      max_tokens: 300,
+                    }),
+                    signal: controller.signal,
+                  });
+                  clearTimeout(timeoutId);
+                  
+                  if (aiResponse.ok) {
+                    const aiData = await aiResponse.json();
+                    const uniquified = aiData.choices?.[0]?.message?.content?.trim();
+                    if (uniquified) {
+                      // Verify macros are preserved
+                      const macros = ['{client_name}', '{visit_date}', '{visit_time}', '{service_title}', '{service_price}', '{branch_address}'];
+                      let macrosOk = true;
+                      for (const macro of macros) {
+                        if (template.content.includes(macro) && !uniquified.includes(macro)) {
+                          macrosOk = false;
+                          break;
+                        }
+                      }
+                      if (macrosOk) {
+                        templateContent = uniquified;
+                        console.log(`[Auto-Reply] Template uniquified by AI`);
+                        // Save to history
+                        await storage.saveAiUniquifyHistory({
+                          originalText: template.content,
+                          uniquifiedText: uniquified,
+                          model: aiSettings.model,
+                          tokensUsed: aiData.usage?.total_tokens || 0,
+                        });
+                      } else {
+                        console.warn(`[Auto-Reply] AI lost macros, using original template`);
+                      }
+                    }
+                  }
+                }
+              } catch (aiError: any) {
+                console.warn(`[Auto-Reply] AI uniquification failed, using original:`, aiError.message);
+              }
+              
               const booking = await storage.getBooking(pendingAction.bookingId);
               const company = await storage.getCompanyById(pendingAction.companyId);
               
@@ -1965,7 +2038,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
                 branchCity: company?.city || undefined,
               };
               
-              const replyMessage = substituteSmsMarcos(template.content, macroData);
+              // Step 2: Apply macros to (possibly uniquified) template
+              const replyMessage = substituteSmsMarcos(templateContent, macroData);
               console.log(`[Auto-Reply] Sending: "${replyMessage.substring(0, 50)}..."`);
               
               const apiKey = process.env.TEXTBEE_API_KEY;
@@ -2529,6 +2603,170 @@ export async function registerRoutes(app: Express): Promise<Server> {
     } catch (error: any) {
       console.error('[AI Uniquify] Error:', error);
       res.status(500).json({ success: false, message: error.message });
+    }
+  });
+
+  // AI Uniquify Template - специальный endpoint для уникализации SMS шаблонов
+  // Сохраняет макросы {client_name}, {visit_date} и блок с цифрами 1-2-3
+  app.post("/api/ai/uniquify-template", async (req, res) => {
+    try {
+      const { template, preserveDigitBlock = true } = req.body;
+      
+      if (!template) {
+        return res.status(400).json({ success: false, message: "Template is required" });
+      }
+      
+      const settings = await storage.getAiSettings();
+      if (!settings?.apiKeyEncrypted || !settings.isEnabled) {
+        // AI выключен - возвращаем оригинальный шаблон
+        return res.json({ 
+          success: true, 
+          data: { original: template, uniquified: template, aiUsed: false }
+        });
+      }
+      
+      // Расшифровываем API ключ
+      let decryptedKey: string;
+      try {
+        decryptedKey = decrypt(settings.apiKeyEncrypted);
+      } catch (e) {
+        return res.json({ 
+          success: true, 
+          data: { original: template, uniquified: template, aiUsed: false, error: "decrypt_failed" }
+        });
+      }
+      
+      // Специальный системный промпт для шаблонов
+      const templateSystemPrompt = `Ты - помощник для перефразирования SMS сообщений клиникам.
+      
+ВАЖНО: При перефразировании текста ты ОБЯЗАТЕЛЬНО должен:
+1. СОХРАНИТЬ ВСЕ МАКРОСЫ без изменений: {client_name}, {visit_date}, {visit_time}, {service_title}, {service_price}, {branch_address} - эти конструкции в фигурных скобках нельзя менять, удалять или переводить
+2. ${preserveDigitBlock ? `СОХРАНИТЬ БЛОК С ЦИФРАМИ ДОСЛОВНО без каких-либо изменений:
+"Для подтверждения/отмены или переноса записи - ответьте одной цифрой:
+
+1 - Подтвердить запись
+2 - Перенести запись  
+3 - Отменить запись"
+
+Этот блок с инструкциями должен остаться ТОЧНО таким же.` : ''}
+3. Сохранить смысл сообщения
+4. Немного изменить формулировки чтобы текст был уникальным
+5. Сохранить вежливый тон
+
+Верни ТОЛЬКО перефразированный текст, без пояснений.`;
+      
+      console.log(`[AI Template Uniquify] Starting request...`);
+      const startTime = Date.now();
+      
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 60000);
+      
+      let response;
+      try {
+        response = await fetch(`${settings.baseUrl}/chat/completions`, {
+          method: 'POST',
+          headers: {
+            'Authorization': `Bearer ${decryptedKey}`,
+            'Content-Type': 'application/json',
+            'HTTP-Referer': 'https://yclients-dashboard.replit.app',
+            'X-Title': 'YClients SMS Template Uniquify',
+          },
+          body: JSON.stringify({
+            model: settings.model,
+            messages: [
+              { role: 'system', content: templateSystemPrompt },
+              { role: 'user', content: template }
+            ],
+            temperature: settings.temperature || 0.7,
+            max_tokens: 500,
+          }),
+          signal: controller.signal,
+        });
+      } catch (fetchError: any) {
+        clearTimeout(timeoutId);
+        if (fetchError.name === 'AbortError') {
+          console.error(`[AI Template Uniquify] Request timed out after 60 seconds`);
+          // При таймауте возвращаем оригинал
+          return res.json({ 
+            success: true, 
+            data: { original: template, uniquified: template, aiUsed: false, error: "timeout" }
+          });
+        }
+        throw fetchError;
+      }
+      clearTimeout(timeoutId);
+      
+      console.log(`[AI Template Uniquify] Response received in ${Date.now() - startTime}ms, status: ${response.status}`);
+      
+      if (!response.ok) {
+        const errorText = await response.text();
+        console.error('[AI Template Uniquify] API error:', response.status, errorText);
+        // При ошибке API возвращаем оригинал
+        return res.json({ 
+          success: true, 
+          data: { original: template, uniquified: template, aiUsed: false, error: "api_error" }
+        });
+      }
+      
+      const data = await response.json();
+      let uniquifiedText = data.choices?.[0]?.message?.content?.trim() || template;
+      const tokensUsed = data.usage?.total_tokens || 0;
+      
+      // Проверяем что макросы сохранились
+      const macros = ['{client_name}', '{visit_date}', '{visit_time}', '{service_title}', '{service_price}', '{branch_address}'];
+      for (const macro of macros) {
+        if (template.includes(macro) && !uniquifiedText.includes(macro)) {
+          console.warn(`[AI Template Uniquify] Macro ${macro} was lost, using original`);
+          return res.json({ 
+            success: true, 
+            data: { original: template, uniquified: template, aiUsed: false, error: "macros_lost" }
+          });
+        }
+      }
+      
+      // Проверяем что блок с цифрами 1-2-3 сохранился (если требуется)
+      if (preserveDigitBlock) {
+        const digitPatterns = [
+          /1\s*[-–—]\s*[Пп]одтвердить/,
+          /2\s*[-–—]\s*[Пп]еренести/,
+          /3\s*[-–—]\s*[Оо]тменить/
+        ];
+        for (const pattern of digitPatterns) {
+          if (pattern.test(template) && !pattern.test(uniquifiedText)) {
+            console.warn(`[AI Template Uniquify] Digit block was modified, using original`);
+            return res.json({ 
+              success: true, 
+              data: { original: template, uniquified: template, aiUsed: false, error: "digit_block_modified" }
+            });
+          }
+        }
+      }
+      
+      // Сохраняем в историю
+      await storage.saveAiUniquifyHistory({
+        originalText: template,
+        uniquifiedText,
+        model: settings.model,
+        tokensUsed,
+      });
+      
+      res.json({ 
+        success: true, 
+        data: {
+          original: template,
+          uniquified: uniquifiedText,
+          tokensUsed,
+          aiUsed: true,
+        }
+      });
+    } catch (error: any) {
+      console.error('[AI Template Uniquify] Error:', error);
+      // При любой ошибке возвращаем оригинал (graceful degradation)
+      const { template } = req.body;
+      res.json({ 
+        success: true, 
+        data: { original: template, uniquified: template, aiUsed: false, error: error.message }
+      });
     }
   });
 

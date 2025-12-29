@@ -531,7 +531,7 @@ export default function Confirmations() {
     });
   };
 
-  // Quick SMS send with automatic "Автоподтверждение" template
+  // Quick SMS send with automatic "Автоподтверждение" template + AI uniquification
   const handleConfirmAndSendSms = async () => {
     if (!pendingSmsBooking) return;
     
@@ -572,9 +572,6 @@ export default function Confirmations() {
       return;
     }
     
-    // Apply macros to template
-    const message = substituteMacros(autoTemplate.content, pendingSmsBooking);
-    
     // Action mappings for auto-response: 1=confirm, 2=transfer, 3=cancel
     const actionMappings = {
       "1": "confirm",
@@ -586,6 +583,29 @@ export default function Confirmations() {
     setConfirmSmsDialogOpen(false);
     
     try {
+      // Step 1: Uniquify template via AI (preserves macros and digit block)
+      let templateContent = autoTemplate.content;
+      try {
+        const uniquifyResponse = await apiRequest('POST', '/api/ai/uniquify-template', {
+          template: autoTemplate.content,
+          preserveDigitBlock: true,
+        });
+        const uniquifyResult = await uniquifyResponse.json();
+        if (uniquifyResult.success && uniquifyResult.data?.uniquified) {
+          templateContent = uniquifyResult.data.uniquified;
+          if (uniquifyResult.data.aiUsed) {
+            console.log('[SMS] Template uniquified by AI');
+          }
+        }
+      } catch (uniquifyError) {
+        console.warn('[SMS] AI uniquification failed, using original template:', uniquifyError);
+        // Continue with original template on error
+      }
+      
+      // Step 2: Apply macros to (possibly uniquified) template
+      const message = substituteMacros(templateContent, pendingSmsBooking);
+      
+      // Step 3: Send SMS
       const response = await apiRequest('POST', '/api/sms/send', {
         phone: clientPhone,
         message,
