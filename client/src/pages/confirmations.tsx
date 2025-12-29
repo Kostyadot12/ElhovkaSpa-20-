@@ -581,26 +581,31 @@ export default function Confirmations() {
     // Dialog stays open during sending - will close on success
     
     try {
-      console.log('[SMS] Step 1: Starting AI uniquification...');
+      console.log('[SMS] Step 1: Starting AI uniquification (REQUIRED)...');
       // Step 1: Uniquify template via AI (preserves macros and digit block)
-      let templateContent = autoTemplate.content;
-      try {
-        const uniquifyResponse = await apiRequest('POST', '/api/ai/uniquify-template', {
-          template: autoTemplate.content,
-          preserveDigitBlock: true,
-        });
-        const uniquifyResult = await uniquifyResponse.json();
-        console.log('[SMS] AI uniquify result:', uniquifyResult.success ? 'success' : 'failed');
-        if (uniquifyResult.success && uniquifyResult.data?.uniquified) {
-          templateContent = uniquifyResult.data.uniquified;
-          if (uniquifyResult.data.aiUsed) {
-            console.log('[SMS] Template uniquified by AI');
-          }
-        }
-      } catch (uniquifyError) {
-        console.warn('[SMS] AI uniquification failed, using original template:', uniquifyError);
-        // Continue with original template on error
+      // ВАЖНО: Без успешной уникализации SMS НЕ отправляется
+      let templateContent: string;
+      
+      const uniquifyResponse = await apiRequest('POST', '/api/ai/uniquify-template', {
+        template: autoTemplate.content,
+        preserveDigitBlock: true,
+      });
+      const uniquifyResult = await uniquifyResponse.json();
+      
+      if (!uniquifyResult.success) {
+        // Уникализация провалилась - НЕ отправляем шаблонное SMS
+        console.error('[SMS] AI uniquification FAILED:', uniquifyResult.message);
+        throw new Error(uniquifyResult.message || 'Не удалось уникализировать SMS. Попробуйте ещё раз.');
       }
+      
+      if (!uniquifyResult.data?.uniquified || !uniquifyResult.data?.aiUsed) {
+        // AI не обработал текст - НЕ отправляем
+        console.error('[SMS] AI did not process template');
+        throw new Error('AI не обработал шаблон. Проверьте настройки AI.');
+      }
+      
+      templateContent = uniquifyResult.data.uniquified;
+      console.log('[SMS] Template uniquified successfully, attempts:', uniquifyResult.data.attempts || 1);
       
       // Step 2: Apply macros to (possibly uniquified) template
       console.log('[SMS] Step 2: Applying macros...');

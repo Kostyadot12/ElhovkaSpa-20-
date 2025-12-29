@@ -1956,7 +1956,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         await storage.markActionHandled(pendingAction.id, action, action);
         console.log(`[Auto-Action] Action "${action}" completed for SMS ${pendingAction.id}`);
         
-        // Send auto-reply SMS if configured
+        // Send auto-reply SMS if configured - ОБЯЗАТЕЛЬНО с уникализацией
         try {
           const autoReply = await storage.getSmsAutoReplyByCompanyAndAction(pendingAction.companyId, action);
           if (autoReply && autoReply.templateId) {
@@ -1964,24 +1964,48 @@ export async function registerRoutes(app: Express): Promise<Server> {
             if (template && template.isActive) {
               console.log(`[Auto-Reply] Found template "${template.name}" for action "${action}"`);
               
-              // Step 1: Uniquify template via AI (preserves macros)
-              let templateContent = template.content;
+              const aiSettings = await storage.getAiSettings();
+              if (!aiSettings?.apiKeyEncrypted || !aiSettings.isEnabled) {
+                console.error(`[Auto-Reply] AI disabled - NOT sending template SMS to avoid non-unique content`);
+                return; // НЕ отправляем без уникализации
+              }
+              
+              let decryptedKey: string;
               try {
-                const aiSettings = await storage.getAiSettings();
-                if (aiSettings?.apiKeyEncrypted && aiSettings.isEnabled) {
-                  const decryptedKey = decrypt(aiSettings.apiKeyEncrypted);
-                  const templateSystemPrompt = `Ты - помощник для перефразирования SMS сообщений клиникам.
+                decryptedKey = decrypt(aiSettings.apiKeyEncrypted);
+              } catch (e) {
+                console.error(`[Auto-Reply] Failed to decrypt API key - NOT sending`);
+                return; // НЕ отправляем без уникализации
+              }
+              
+              const templateSystemPrompt = `Ты - помощник для перефразирования SMS сообщений клиникам.
 
 ВАЖНО: При перефразировании текста ты ОБЯЗАТЕЛЬНО должен:
-1. СОХРАНИТЬ ВСЕ МАКРОСЫ без изменений: {client_name}, {visit_date}, {visit_time}, {service_title}, {service_price}, {branch_address} - эти конструкции в фигурных скобках нельзя менять, удалять или переводить
-2. Сохранить смысл сообщения
-3. Немного изменить формулировки чтобы текст был уникальным
-4. Сохранить вежливый тон
+1. СОХРАНИТЬ ВСЕ МАКРОСЫ без изменений: {client_name}, {visit_date}, {visit_time}, {service_title}, {service_price}, {branch_address}
+2. НИКОГДА НЕ ИСПОЛЬЗУЙ слова "стоимость", "цена", "оплата", "заплатить", "платёж", "тариф"
+3. НИКОГДА НЕ ИСПОЛЬЗУЙ эмодзи или смайлики
+4. Сохранить смысл сообщения
+5. Немного изменить формулировки чтобы текст был уникальным
+6. Сохранить вежливый и деловой тон
 
 Верни ТОЛЬКО перефразированный текст, без пояснений.`;
 
+              const MAX_RETRIES = 3;
+              const RETRY_DELAYS = [0, 3000, 5000];
+              let uniquifiedContent: string | null = null;
+              let lastError = '';
+              
+              for (let attempt = 1; attempt <= MAX_RETRIES; attempt++) {
+                if (attempt > 1) {
+                  console.log(`[Auto-Reply] Retry ${attempt}/${MAX_RETRIES}...`);
+                  await new Promise(resolve => setTimeout(resolve, RETRY_DELAYS[attempt-1]));
+                }
+                
+                console.log(`[Auto-Reply] AI attempt ${attempt}/${MAX_RETRIES}`);
+                
+                try {
                   const controller = new AbortController();
-                  const timeoutId = setTimeout(() => controller.abort(), 30000); // 30s timeout for auto-reply
+                  const timeoutId = setTimeout(() => controller.abort(), 60000);
                   
                   const aiResponse = await fetch(`${aiSettings.baseUrl}/chat/completions`, {
                     method: 'POST',
@@ -2005,45 +2029,67 @@ export async function registerRoutes(app: Express): Promise<Server> {
                   });
                   clearTimeout(timeoutId);
                   
-                  if (aiResponse.ok) {
-                    // Add timeout for response body reading (OpenRouter can hang)
-                    const readTimeout = 10000; // 10 seconds
-                    const aiDataText = await Promise.race([
-                      aiResponse.text(),
-                      new Promise<string>((_, reject) => 
-                        setTimeout(() => reject(new Error('Response body read timeout')), readTimeout)
-                      )
-                    ]);
-                    const aiData = JSON.parse(aiDataText);
-                    const uniquified = aiData.choices?.[0]?.message?.content?.trim();
-                    if (uniquified) {
-                      // Verify macros are preserved
-                      const macros = ['{client_name}', '{visit_date}', '{visit_time}', '{service_title}', '{service_price}', '{branch_address}'];
-                      let macrosOk = true;
-                      for (const macro of macros) {
-                        if (template.content.includes(macro) && !uniquified.includes(macro)) {
-                          macrosOk = false;
-                          break;
-                        }
-                      }
-                      if (macrosOk) {
-                        templateContent = uniquified;
-                        console.log(`[Auto-Reply] Template uniquified by AI`);
-                        // Save to history
-                        await storage.saveAiUniquifyHistory({
-                          originalText: template.content,
-                          uniquifiedText: uniquified,
-                          model: aiSettings.model,
-                          tokensUsed: aiData.usage?.total_tokens || 0,
-                        });
-                      } else {
-                        console.warn(`[Auto-Reply] AI lost macros, using original template`);
-                      }
+                  if (!aiResponse.ok) {
+                    lastError = `API error ${aiResponse.status}`;
+                    console.error(`[Auto-Reply] Attempt ${attempt}: ${lastError}`);
+                    continue;
+                  }
+                  
+                  // Read response with 30s timeout
+                  const aiDataText = await Promise.race([
+                    aiResponse.text(),
+                    new Promise<string>((_, reject) => 
+                      setTimeout(() => reject(new Error('Read timeout')), 30000)
+                    )
+                  ]);
+                  const aiData = JSON.parse(aiDataText);
+                  const uniquified = aiData.choices?.[0]?.message?.content?.trim();
+                  
+                  if (!uniquified) {
+                    lastError = 'Empty response';
+                    console.error(`[Auto-Reply] Attempt ${attempt}: ${lastError}`);
+                    continue;
+                  }
+                  
+                  // Verify macros preserved
+                  const macros = ['{client_name}', '{visit_date}', '{visit_time}', '{service_title}', '{service_price}', '{branch_address}'];
+                  let macrosOk = true;
+                  for (const macro of macros) {
+                    if (template.content.includes(macro) && !uniquified.includes(macro)) {
+                      lastError = `Lost macro ${macro}`;
+                      macrosOk = false;
+                      break;
                     }
                   }
+                  if (!macrosOk) {
+                    console.error(`[Auto-Reply] Attempt ${attempt}: ${lastError}`);
+                    continue;
+                  }
+                  
+                  // Success!
+                  uniquifiedContent = uniquified;
+                  console.log(`[Auto-Reply] AI SUCCESS on attempt ${attempt}`);
+                  
+                  storage.saveAiUniquifyHistory({
+                    originalText: template.content,
+                    uniquifiedText: uniquified,
+                    model: aiSettings.model,
+                    tokensUsed: aiData.usage?.total_tokens || 0,
+                  }).catch(err => console.error('[Auto-Reply] History save failed:', err));
+                  
+                  break;
+                  
+                } catch (attemptError: any) {
+                  lastError = attemptError.message;
+                  console.error(`[Auto-Reply] Attempt ${attempt} exception: ${lastError}`);
+                  continue;
                 }
-              } catch (aiError: any) {
-                console.warn(`[Auto-Reply] AI uniquification failed, using original:`, aiError.message);
+              }
+              
+              // Если уникализация провалилась - НЕ отправляем
+              if (!uniquifiedContent) {
+                console.error(`[Auto-Reply] All ${MAX_RETRIES} attempts failed. NOT sending template SMS. Last error: ${lastError}`);
+                return; // НЕ отправляем без уникализации
               }
               
               const booking = await storage.getBooking(pendingAction.bookingId);
@@ -2061,9 +2107,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
                 branchCity: company?.city || undefined,
               };
               
-              // Step 2: Apply macros to (possibly uniquified) template
-              const replyMessage = substituteSmsMarcos(templateContent, macroData);
-              console.log(`[Auto-Reply] Sending: "${replyMessage.substring(0, 50)}..."`);
+              // Apply macros to uniquified template
+              const replyMessage = substituteSmsMarcos(uniquifiedContent, macroData);
+              console.log(`[Auto-Reply] Sending uniquified: "${replyMessage.substring(0, 50)}..."`);
               
               const apiKey = process.env.TEXTBEE_API_KEY;
               const deviceId = process.env.TEXTBEE_DEVICE_ID;
@@ -2666,6 +2712,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   // AI Uniquify Template - специальный endpoint для уникализации SMS шаблонов
   // Сохраняет макросы {client_name}, {visit_date} и блок с цифрами 1-2-3
+  // ВАЖНО: Не отправляем SMS без успешной уникализации - делаем 3 попытки
   app.post("/api/ai/uniquify-template", async (req, res) => {
     try {
       const { template, preserveDigitBlock = true } = req.body;
@@ -2676,10 +2723,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
       
       const settings = await storage.getAiSettings();
       if (!settings?.apiKeyEncrypted || !settings.isEnabled) {
-        // AI выключен - возвращаем оригинальный шаблон
-        return res.json({ 
-          success: true, 
-          data: { original: template, uniquified: template, aiUsed: false }
+        // AI выключен - возвращаем ОШИБКУ, не разрешаем отправку без уникализации
+        return res.status(400).json({ 
+          success: false, 
+          message: "AI уникализация отключена. Включите AI в настройках для отправки SMS."
         });
       }
       
@@ -2688,9 +2735,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
       try {
         decryptedKey = decrypt(settings.apiKeyEncrypted);
       } catch (e) {
-        return res.json({ 
-          success: true, 
-          data: { original: template, uniquified: template, aiUsed: false, error: "decrypt_failed" }
+        return res.status(500).json({ 
+          success: false, 
+          message: "Не удалось расшифровать API ключ. Проверьте настройки AI."
         });
       }
       
@@ -2714,144 +2761,166 @@ export async function registerRoutes(app: Express): Promise<Server> {
 7. Сохранить вежливый и деловой тон
 
 Верни ТОЛЬКО перефразированный текст, без пояснений.`;
+
+      const MAX_RETRIES = 3;
+      const RETRY_DELAYS = [0, 3000, 5000]; // Первая попытка сразу, потом 3с, потом 5с
       
-      console.log(`[AI Template Uniquify] Starting request...`);
-      const startTime = Date.now();
+      let lastError = '';
       
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 60000);
-      
-      let response;
-      try {
-        response = await fetch(`${settings.baseUrl}/chat/completions`, {
-          method: 'POST',
-          headers: {
-            'Authorization': `Bearer ${decryptedKey}`,
-            'Content-Type': 'application/json',
-            'HTTP-Referer': 'https://yclients-dashboard.replit.app',
-            'X-Title': 'YClients SMS Template Uniquify',
-          },
-          body: JSON.stringify({
-            model: settings.model,
-            messages: [
-              { role: 'system', content: templateSystemPrompt },
-              { role: 'user', content: template }
-            ],
-            temperature: settings.temperature || 0.7,
-            max_tokens: 500,
-            stream: false,
-          }),
-          signal: controller.signal,
-        });
-      } catch (fetchError: any) {
-        clearTimeout(timeoutId);
-        if (fetchError.name === 'AbortError') {
-          console.error(`[AI Template Uniquify] Request timed out after 60 seconds`);
-          // При таймауте возвращаем оригинал
-          return res.json({ 
-            success: true, 
-            data: { original: template, uniquified: template, aiUsed: false, error: "timeout" }
-          });
+      for (let attempt = 1; attempt <= MAX_RETRIES; attempt++) {
+        // Пауза перед повторной попыткой
+        if (attempt > 1) {
+          console.log(`[AI Template Uniquify] Retry ${attempt}/${MAX_RETRIES} after ${RETRY_DELAYS[attempt-1]}ms...`);
+          await new Promise(resolve => setTimeout(resolve, RETRY_DELAYS[attempt-1]));
         }
-        throw fetchError;
-      }
-      clearTimeout(timeoutId);
-      
-      console.log(`[AI Template Uniquify] Response received in ${Date.now() - startTime}ms, status: ${response.status}`);
-      
-      if (!response.ok) {
-        const errorText = await response.text();
-        console.error('[AI Template Uniquify] API error:', response.status, errorText);
-        // При ошибке API возвращаем оригинал
-        return res.json({ 
-          success: true, 
-          data: { original: template, uniquified: template, aiUsed: false, error: "api_error" }
-        });
-      }
-      
-      let data;
-      try {
-        // Таймаут на чтение response body (10 секунд)
-        const textPromise = response.text();
-        const timeoutPromise = new Promise<never>((_, reject) => 
-          setTimeout(() => reject(new Error('Response body read timeout')), 10000)
-        );
         
-        const responseText = await Promise.race([textPromise, timeoutPromise]);
-        console.log(`[AI Template Uniquify] Raw response length: ${responseText.length}`);
-        data = JSON.parse(responseText);
-        console.log(`[AI Template Uniquify] JSON parsed successfully`);
-      } catch (parseError: any) {
-        console.error('[AI Template Uniquify] Failed to read/parse response:', parseError.message);
-        return res.json({ 
-          success: true, 
-          data: { original: template, uniquified: template, aiUsed: false, error: parseError.message }
-        });
-      }
-      
-      let uniquifiedText = data.choices?.[0]?.message?.content?.trim() || template;
-      const tokensUsed = data.usage?.total_tokens || 0;
-      
-      console.log(`[AI Template Uniquify] Parsed response, tokens: ${tokensUsed}, uniquified length: ${uniquifiedText.length}`);
-      
-      // Проверяем что макросы сохранились
-      const macros = ['{client_name}', '{visit_date}', '{visit_time}', '{service_title}', '{service_price}', '{branch_address}'];
-      for (const macro of macros) {
-        if (template.includes(macro) && !uniquifiedText.includes(macro)) {
-          console.warn(`[AI Template Uniquify] Macro ${macro} was lost, using original`);
+        console.log(`[AI Template Uniquify] Attempt ${attempt}/${MAX_RETRIES} starting...`);
+        const startTime = Date.now();
+        
+        try {
+          const controller = new AbortController();
+          const timeoutId = setTimeout(() => controller.abort(), 60000); // 60 секунд на запрос
+          
+          let response;
+          try {
+            response = await fetch(`${settings.baseUrl}/chat/completions`, {
+              method: 'POST',
+              headers: {
+                'Authorization': `Bearer ${decryptedKey}`,
+                'Content-Type': 'application/json',
+                'HTTP-Referer': 'https://yclients-dashboard.replit.app',
+                'X-Title': 'YClients SMS Template Uniquify',
+              },
+              body: JSON.stringify({
+                model: settings.model,
+                messages: [
+                  { role: 'system', content: templateSystemPrompt },
+                  { role: 'user', content: template }
+                ],
+                temperature: settings.temperature || 0.7,
+                max_tokens: 500,
+                stream: false,
+              }),
+              signal: controller.signal,
+            });
+          } catch (fetchError: any) {
+            clearTimeout(timeoutId);
+            lastError = fetchError.name === 'AbortError' ? 'Таймаут запроса (60с)' : fetchError.message;
+            console.error(`[AI Template Uniquify] Attempt ${attempt} fetch error:`, lastError);
+            continue; // Следующая попытка
+          }
+          clearTimeout(timeoutId);
+          
+          console.log(`[AI Template Uniquify] Response in ${Date.now() - startTime}ms, status: ${response.status}`);
+          
+          if (!response.ok) {
+            const errorText = await response.text();
+            lastError = `API ошибка ${response.status}: ${errorText.substring(0, 100)}`;
+            console.error(`[AI Template Uniquify] Attempt ${attempt} API error:`, response.status);
+            continue; // Следующая попытка
+          }
+          
+          // Читаем тело ответа с таймаутом 30 секунд
+          let data;
+          try {
+            const textPromise = response.text();
+            const timeoutPromise = new Promise<never>((_, reject) => 
+              setTimeout(() => reject(new Error('Response body read timeout')), 30000)
+            );
+            
+            const responseText = await Promise.race([textPromise, timeoutPromise]);
+            console.log(`[AI Template Uniquify] Raw response length: ${responseText.length}`);
+            data = JSON.parse(responseText);
+          } catch (parseError: any) {
+            lastError = `Ошибка чтения ответа: ${parseError.message}`;
+            console.error(`[AI Template Uniquify] Attempt ${attempt} parse error:`, parseError.message);
+            continue; // Следующая попытка
+          }
+          
+          const uniquifiedText = data.choices?.[0]?.message?.content?.trim();
+          const tokensUsed = data.usage?.total_tokens || 0;
+          
+          if (!uniquifiedText) {
+            lastError = 'AI вернул пустой ответ';
+            console.error(`[AI Template Uniquify] Attempt ${attempt}: empty response`);
+            continue; // Следующая попытка
+          }
+          
+          console.log(`[AI Template Uniquify] Tokens: ${tokensUsed}, length: ${uniquifiedText.length}`);
+          
+          // Проверяем что макросы сохранились
+          const macros = ['{client_name}', '{visit_date}', '{visit_time}', '{service_title}', '{service_price}', '{branch_address}'];
+          let macrosOk = true;
+          for (const macro of macros) {
+            if (template.includes(macro) && !uniquifiedText.includes(macro)) {
+              lastError = `AI потерял макрос ${macro}`;
+              console.warn(`[AI Template Uniquify] Attempt ${attempt}: Macro ${macro} lost`);
+              macrosOk = false;
+              break;
+            }
+          }
+          if (!macrosOk) continue; // Следующая попытка
+          
+          // Проверяем что блок с цифрами сохранился
+          if (preserveDigitBlock) {
+            const digitPatterns = [
+              /1\s*[-–—]\s*[Пп]одтвердить/,
+              /2\s*[-–—]\s*[Пп]еренести/,
+              /3\s*[-–—]\s*[Оо]тменить/
+            ];
+            let digitBlockOk = true;
+            for (const pattern of digitPatterns) {
+              if (pattern.test(template) && !pattern.test(uniquifiedText)) {
+                lastError = 'AI изменил блок с цифрами 1-2-3';
+                console.warn(`[AI Template Uniquify] Attempt ${attempt}: digit block modified`);
+                digitBlockOk = false;
+                break;
+              }
+            }
+            if (!digitBlockOk) continue; // Следующая попытка
+          }
+          
+          // Успех! Уникализация прошла корректно
+          console.log(`[AI Template Uniquify] SUCCESS on attempt ${attempt}`);
+          
+          // Сохраняем в историю асинхронно
+          storage.saveAiUniquifyHistory({
+            originalText: template,
+            uniquifiedText,
+            model: settings.model,
+            tokensUsed,
+          }).catch(err => console.error('[AI Template Uniquify] Failed to save history:', err));
+          
           return res.json({ 
             success: true, 
-            data: { original: template, uniquified: template, aiUsed: false, error: "macros_lost" }
+            data: {
+              original: template,
+              uniquified: uniquifiedText,
+              tokensUsed,
+              aiUsed: true,
+              attempts: attempt,
+            }
           });
+          
+        } catch (attemptError: any) {
+          lastError = attemptError.message;
+          console.error(`[AI Template Uniquify] Attempt ${attempt} exception:`, attemptError.message);
+          continue; // Следующая попытка
         }
       }
       
-      // Проверяем что блок с цифрами 1-2-3 сохранился (если требуется)
-      if (preserveDigitBlock) {
-        const digitPatterns = [
-          /1\s*[-–—]\s*[Пп]одтвердить/,
-          /2\s*[-–—]\s*[Пп]еренести/,
-          /3\s*[-–—]\s*[Оо]тменить/
-        ];
-        for (const pattern of digitPatterns) {
-          if (pattern.test(template) && !pattern.test(uniquifiedText)) {
-            console.warn(`[AI Template Uniquify] Digit block was modified, using original`);
-            return res.json({ 
-              success: true, 
-              data: { original: template, uniquified: template, aiUsed: false, error: "digit_block_modified" }
-            });
-          }
-        }
-      }
-      
-      console.log(`[AI Template Uniquify] Validation passed, sending response...`);
-      
-      // Сохраняем в историю асинхронно (non-blocking) - не ждём завершения
-      storage.saveAiUniquifyHistory({
-        originalText: template,
-        uniquifiedText,
-        model: settings.model,
-        tokensUsed,
-      }).catch(err => console.error('[AI Template Uniquify] Failed to save history:', err));
-      
-      console.log(`[AI Template Uniquify] Response sent successfully`);
-      
-      res.json({ 
-        success: true, 
-        data: {
-          original: template,
-          uniquified: uniquifiedText,
-          tokensUsed,
-          aiUsed: true,
-        }
+      // Все попытки провалились - возвращаем ОШИБКУ, НЕ отправляем шаблон
+      console.error(`[AI Template Uniquify] All ${MAX_RETRIES} attempts failed. Last error: ${lastError}`);
+      return res.status(500).json({ 
+        success: false, 
+        message: `Не удалось уникализировать SMS после ${MAX_RETRIES} попыток. ${lastError}. SMS не будет отправлено.`
       });
+      
     } catch (error: any) {
-      console.error('[AI Template Uniquify] Error:', error);
-      // При любой ошибке возвращаем оригинал (graceful degradation)
-      const { template } = req.body;
-      res.json({ 
-        success: true, 
-        data: { original: template, uniquified: template, aiUsed: false, error: error.message }
+      console.error('[AI Template Uniquify] Fatal error:', error);
+      return res.status(500).json({ 
+        success: false, 
+        message: `Критическая ошибка уникализации: ${error.message}. SMS не будет отправлено.`
       });
     }
   });
