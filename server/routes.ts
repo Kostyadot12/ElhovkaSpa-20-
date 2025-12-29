@@ -2748,15 +2748,21 @@ export async function registerRoutes(app: Express): Promise<Server> {
       
       let data;
       try {
-        const responseText = await response.text();
+        // Таймаут на чтение response body (10 секунд)
+        const textPromise = response.text();
+        const timeoutPromise = new Promise<never>((_, reject) => 
+          setTimeout(() => reject(new Error('Response body read timeout')), 10000)
+        );
+        
+        const responseText = await Promise.race([textPromise, timeoutPromise]);
         console.log(`[AI Template Uniquify] Raw response length: ${responseText.length}`);
         data = JSON.parse(responseText);
         console.log(`[AI Template Uniquify] JSON parsed successfully`);
       } catch (parseError: any) {
-        console.error('[AI Template Uniquify] Failed to parse JSON:', parseError.message);
+        console.error('[AI Template Uniquify] Failed to read/parse response:', parseError.message);
         return res.json({ 
           success: true, 
-          data: { original: template, uniquified: template, aiUsed: false, error: "json_parse_error" }
+          data: { original: template, uniquified: template, aiUsed: false, error: parseError.message }
         });
       }
       
