@@ -545,8 +545,7 @@ export default function Confirmations() {
         description: "У клиента не указан номер телефона",
         variant: "destructive",
       });
-      setConfirmSmsDialogOpen(false);
-      setPendingSmsBooking(null);
+      // Keep dialog open so user sees the error
       return;
     }
     
@@ -567,8 +566,7 @@ export default function Confirmations() {
         description: "Шаблон 'Автоподтверждение' не найден. Создайте шаблон с таким названием в SMS мониторинге.",
         variant: "destructive",
       });
-      setConfirmSmsDialogOpen(false);
-      setPendingSmsBooking(null);
+      // Keep dialog open so user sees the error
       return;
     }
     
@@ -580,7 +578,7 @@ export default function Confirmations() {
     };
     
     setIsSendingQuickSms(true);
-    setConfirmSmsDialogOpen(false);
+    // Dialog stays open during sending - will close in finally block
     
     try {
       // Step 1: Uniquify template via AI (preserves macros and digit block)
@@ -625,6 +623,9 @@ export default function Confirmations() {
         });
         queryClient.invalidateQueries({ queryKey: ['/api/sms/messages'] });
         queryClient.invalidateQueries({ queryKey: ['/api/sms/booking-status'] });
+        // Close dialog only on success
+        setConfirmSmsDialogOpen(false);
+        setPendingSmsBooking(null);
       } else {
         throw new Error(result.error || "Ошибка отправки");
       }
@@ -634,9 +635,9 @@ export default function Confirmations() {
         description: error.message || "Не удалось отправить SMS",
         variant: "destructive",
       });
+      // Dialog stays open on error - user can retry
     } finally {
       setIsSendingQuickSms(false);
-      setPendingSmsBooking(null);
     }
   };
 
