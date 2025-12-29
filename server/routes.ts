@@ -2749,6 +2749,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
       let uniquifiedText = data.choices?.[0]?.message?.content?.trim() || template;
       const tokensUsed = data.usage?.total_tokens || 0;
       
+      console.log(`[AI Template Uniquify] Parsed response, tokens: ${tokensUsed}, uniquified length: ${uniquifiedText.length}`);
+      
       // Проверяем что макросы сохранились
       const macros = ['{client_name}', '{visit_date}', '{visit_time}', '{service_title}', '{service_price}', '{branch_address}'];
       for (const macro of macros) {
