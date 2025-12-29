@@ -617,6 +617,7 @@ export default function Confirmations() {
         clientId,
         clientName,
         actionMappings,
+        skipUniquify: true,
       });
       
       const result = await response.json();
