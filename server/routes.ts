@@ -2460,23 +2460,45 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return res.status(500).json({ success: false, message: "Failed to decrypt API key" });
       }
       
-      // Вызов Kimi API (OpenAI-совместимый)
-      const response = await fetch(`${settings.baseUrl}/chat/completions`, {
-        method: 'POST',
-        headers: {
-          'Authorization': `Bearer ${decryptedKey}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          model: settings.model,
-          messages: [
-            { role: 'system', content: settings.systemPrompt || "Перефразируй текст SMS, сохраняя смысл." },
-            { role: 'user', content: text }
-          ],
-          temperature: settings.temperature || 0.7,
-          max_tokens: 200,
-        }),
-      });
+      // Вызов OpenRouter/Kimi API с таймаутом 60 секунд
+      console.log(`[AI Uniquify] Starting request to ${settings.baseUrl} with model ${settings.model}...`);
+      const startTime = Date.now();
+      
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 60000); // 60 секунд таймаут
+      
+      let response;
+      try {
+        response = await fetch(`${settings.baseUrl}/chat/completions`, {
+          method: 'POST',
+          headers: {
+            'Authorization': `Bearer ${decryptedKey}`,
+            'Content-Type': 'application/json',
+            'HTTP-Referer': 'https://yclients-dashboard.replit.app',
+            'X-Title': 'YClients SMS Uniquify',
+          },
+          body: JSON.stringify({
+            model: settings.model,
+            messages: [
+              { role: 'system', content: settings.systemPrompt || "Перефразируй текст SMS, сохраняя смысл." },
+              { role: 'user', content: text }
+            ],
+            temperature: settings.temperature || 0.7,
+            max_tokens: 200,
+          }),
+          signal: controller.signal,
+        });
+      } catch (fetchError: any) {
+        clearTimeout(timeoutId);
+        if (fetchError.name === 'AbortError') {
+          console.error(`[AI Uniquify] Request timed out after 60 seconds`);
+          return res.status(504).json({ success: false, message: "AI API request timed out (60s)" });
+        }
+        throw fetchError;
+      }
+      clearTimeout(timeoutId);
+      
+      console.log(`[AI Uniquify] Response received in ${Date.now() - startTime}ms, status: ${response.status}`);
       
       if (!response.ok) {
         const errorText = await response.text();
