@@ -2745,7 +2745,20 @@ export async function registerRoutes(app: Express): Promise<Server> {
         });
       }
       
-      const data = await response.json();
+      let data;
+      try {
+        const responseText = await response.text();
+        console.log(`[AI Template Uniquify] Raw response length: ${responseText.length}`);
+        data = JSON.parse(responseText);
+        console.log(`[AI Template Uniquify] JSON parsed successfully`);
+      } catch (parseError: any) {
+        console.error('[AI Template Uniquify] Failed to parse JSON:', parseError.message);
+        return res.json({ 
+          success: true, 
+          data: { original: template, uniquified: template, aiUsed: false, error: "json_parse_error" }
+        });
+      }
+      
       let uniquifiedText = data.choices?.[0]?.message?.content?.trim() || template;
       const tokensUsed = data.usage?.total_tokens || 0;
       
