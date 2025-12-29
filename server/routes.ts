@@ -2779,13 +2779,17 @@ export async function registerRoutes(app: Express): Promise<Server> {
         }
       }
       
-      // Сохраняем в историю
-      await storage.saveAiUniquifyHistory({
+      console.log(`[AI Template Uniquify] Validation passed, sending response...`);
+      
+      // Сохраняем в историю асинхронно (non-blocking) - не ждём завершения
+      storage.saveAiUniquifyHistory({
         originalText: template,
         uniquifiedText,
         model: settings.model,
         tokensUsed,
-      });
+      }).catch(err => console.error('[AI Template Uniquify] Failed to save history:', err));
+      
+      console.log(`[AI Template Uniquify] Response sent successfully`);
       
       res.json({ 
         success: true, 
