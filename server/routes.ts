@@ -2716,6 +2716,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
             ],
             temperature: settings.temperature || 0.7,
             max_tokens: 500,
+            stream: false,
           }),
           signal: controller.signal,
         });
