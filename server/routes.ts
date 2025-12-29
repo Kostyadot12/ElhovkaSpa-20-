@@ -2171,8 +2171,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
     return { total: receivedMessages.length, new: newCount };
   }
 
-  // Start automatic SMS polling every 5 seconds
-  const SMS_POLL_INTERVAL = 5000; // 5 seconds
+  // Start automatic SMS polling every 30 seconds (increased to avoid TextBee throttling)
+  const SMS_POLL_INTERVAL = 30000; // 30 seconds
   let smsPollingActive = false;
   
   setInterval(async () => {
@@ -2198,7 +2198,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   }, SMS_POLL_INTERVAL);
   
-  console.log('[SMS Polling] Started automatic SMS sync every 5 seconds');
+  console.log('[SMS Polling] Started automatic SMS sync every 30 seconds');
 
   // Fetch received SMS from TextBee API (for manual sync)
   app.post("/api/sms/sync-received", async (req, res) => {
