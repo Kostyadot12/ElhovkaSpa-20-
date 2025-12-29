@@ -64,7 +64,7 @@ export default function Unikalizator() {
   const history = historyResponse?.data || [];
 
   const saveSettingsMutation = useMutation({
-    mutationFn: async (data: Partial<AiSettings & { apiKey?: string }>) => {
+    mutationFn: async (data: Partial<AiSettings & { apiKey?: string; clearApiKey?: boolean }>) => {
       const response = await apiRequest('POST', '/api/ai/settings', data);
       return response.json();
     },
@@ -294,10 +294,38 @@ export default function Unikalizator() {
               </>
             )}
 
-            <div className="pt-2 text-xs text-muted-foreground space-y-1">
-              <p><strong>Провайдер:</strong> {settings?.provider || 'kimi'}</p>
-              <p><strong>Модель:</strong> {settings?.model || 'kimi-k2'}</p>
-              <p><strong>Base URL:</strong> {settings?.baseUrl || 'https://kimi-k2.ai/api/v1'}</p>
+            <Separator />
+
+            <div className="space-y-4">
+              <div className="space-y-2">
+                <Label htmlFor="baseUrl">Base URL</Label>
+                <Input
+                  id="baseUrl"
+                  defaultValue={settings?.baseUrl || 'https://openrouter.ai/api/v1'}
+                  onBlur={(e) => {
+                    if (e.target.value !== settings?.baseUrl) {
+                      saveSettingsMutation.mutate({ baseUrl: e.target.value });
+                    }
+                  }}
+                  data-testid="input-base-url"
+                />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="model">Модель</Label>
+                <Input
+                  id="model"
+                  defaultValue={settings?.model || 'moonshotai/kimi-k2-0711-instruct'}
+                  onBlur={(e) => {
+                    if (e.target.value !== settings?.model) {
+                      saveSettingsMutation.mutate({ model: e.target.value });
+                    }
+                  }}
+                  data-testid="input-model"
+                />
+                <p className="text-xs text-muted-foreground">
+                  Формат OpenRouter: provider/model-name
+                </p>
+              </div>
             </div>
           </CardContent>
         </Card>

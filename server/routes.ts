@@ -2363,9 +2363,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return res.json({ 
           success: true, 
           data: {
-            provider: 'kimi',
-            model: 'kimi-k2',
-            baseUrl: 'https://kimi-k2.ai/api/v1',
+            provider: 'openrouter',
+            model: 'moonshotai/kimi-k2-0711-instruct',
+            baseUrl: 'https://openrouter.ai/api/v1',
             isEnabled: false,
             isConfigured: false,
             temperature: 0.7,

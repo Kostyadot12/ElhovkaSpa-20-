@@ -1426,9 +1426,9 @@ export class DbStorage implements IStorage {
     } else {
       const result = await db.insert(aiSettings)
         .values({
-          provider: data.provider || 'kimi',
-          model: data.model || 'kimi-k2',
-          baseUrl: data.baseUrl || 'https://kimi-k2.ai/api/v1',
+          provider: data.provider || 'openrouter',
+          model: data.model || 'moonshotai/kimi-k2-0711-instruct',
+          baseUrl: data.baseUrl || 'https://openrouter.ai/api/v1',
           apiKeyEncrypted: data.apiKeyEncrypted || null,
           isEnabled: data.isEnabled ?? false,
           temperature: data.temperature ?? 0.7,
