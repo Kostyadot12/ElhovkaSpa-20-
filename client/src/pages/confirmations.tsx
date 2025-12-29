@@ -578,9 +578,10 @@ export default function Confirmations() {
     };
     
     setIsSendingQuickSms(true);
-    // Dialog stays open during sending - will close in finally block
+    // Dialog stays open during sending - will close on success
     
     try {
+      console.log('[SMS] Step 1: Starting AI uniquification...');
       // Step 1: Uniquify template via AI (preserves macros and digit block)
       let templateContent = autoTemplate.content;
       try {
@@ -589,6 +590,7 @@ export default function Confirmations() {
           preserveDigitBlock: true,
         });
         const uniquifyResult = await uniquifyResponse.json();
+        console.log('[SMS] AI uniquify result:', uniquifyResult.success ? 'success' : 'failed');
         if (uniquifyResult.success && uniquifyResult.data?.uniquified) {
           templateContent = uniquifyResult.data.uniquified;
           if (uniquifyResult.data.aiUsed) {
@@ -601,9 +603,12 @@ export default function Confirmations() {
       }
       
       // Step 2: Apply macros to (possibly uniquified) template
+      console.log('[SMS] Step 2: Applying macros...');
       const message = substituteMacros(templateContent, pendingSmsBooking);
+      console.log('[SMS] Message prepared, length:', message.length);
       
       // Step 3: Send SMS
+      console.log('[SMS] Step 3: Sending SMS to', clientPhone?.slice(0, 5) + '...');
       const response = await apiRequest('POST', '/api/sms/send', {
         phone: clientPhone,
         message,
