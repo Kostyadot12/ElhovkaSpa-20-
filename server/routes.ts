@@ -2110,7 +2110,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
     const textbeeResult = await textbeeResponse.json();
     
     if (!textbeeResponse.ok) {
-      throw new Error(textbeeResult.message || 'Failed to fetch SMS from TextBee');
+      const errorMessage = textbeeResult.message || 'Failed to fetch SMS from TextBee';
+      // Include status code in error for throttle detection
+      throw new Error(`${textbeeResponse.status}: ${errorMessage}`);
     }
 
     const receivedMessages = textbeeResult.data || [];
@@ -2171,16 +2173,25 @@ export async function registerRoutes(app: Express): Promise<Server> {
     return { total: receivedMessages.length, new: newCount };
   }
 
-  // Start automatic SMS polling every 30 seconds (increased to avoid TextBee throttling)
-  const SMS_POLL_INTERVAL = 30000; // 30 seconds
+  // Dynamic SMS polling with exponential backoff on throttling
+  const BASE_POLL_INTERVAL = 30000; // 30 seconds base
+  const MAX_POLL_INTERVAL = 300000; // 5 minutes max
+  let currentPollInterval = BASE_POLL_INTERVAL;
   let smsPollingActive = false;
+  let pollTimeoutId: NodeJS.Timeout | null = null;
   
-  setInterval(async () => {
-    if (smsPollingActive) return; // Prevent overlapping polls
+  async function pollSms() {
+    if (smsPollingActive) {
+      schedulePoll();
+      return;
+    }
     
     const apiKey = process.env.TEXTBEE_API_KEY;
     const deviceId = process.env.TEXTBEE_DEVICE_ID;
-    if (!apiKey || !deviceId) return; // Skip if not configured
+    if (!apiKey || !deviceId) {
+      schedulePoll();
+      return;
+    }
     
     smsPollingActive = true;
     try {
@@ -2188,17 +2199,38 @@ export async function registerRoutes(app: Express): Promise<Server> {
       if (result.new > 0) {
         console.log(`[SMS Polling] Synced ${result.new} new messages`);
       }
+      // Success - reset to base interval
+      if (currentPollInterval > BASE_POLL_INTERVAL) {
+        console.log(`[SMS Polling] Success, resetting interval to ${BASE_POLL_INTERVAL/1000}s`);
+        currentPollInterval = BASE_POLL_INTERVAL;
+      }
     } catch (error: any) {
-      // Silent fail for polling - don't spam logs
-      if (!error.message?.includes('rate limit')) {
+      // Check for throttling errors
+      const isThrottled = error.message?.includes('Too Many Requests') || 
+                          error.message?.includes('ThrottlerException') ||
+                          error.message?.includes('429');
+      
+      if (isThrottled) {
+        // Exponential backoff - double the interval up to max
+        currentPollInterval = Math.min(currentPollInterval * 2, MAX_POLL_INTERVAL);
+        console.log(`[SMS Polling] Throttled, backing off to ${currentPollInterval/1000}s`);
+      } else {
         console.error('[SMS Polling] Error:', error.message);
       }
     } finally {
       smsPollingActive = false;
+      schedulePoll();
     }
-  }, SMS_POLL_INTERVAL);
+  }
   
-  console.log('[SMS Polling] Started automatic SMS sync every 30 seconds');
+  function schedulePoll() {
+    if (pollTimeoutId) clearTimeout(pollTimeoutId);
+    pollTimeoutId = setTimeout(pollSms, currentPollInterval);
+  }
+  
+  // Start polling
+  schedulePoll();
+  console.log('[SMS Polling] Started automatic SMS sync with dynamic interval (30s-5min)');
 
   // Fetch received SMS from TextBee API (for manual sync)
   app.post("/api/sms/sync-received", async (req, res) => {
