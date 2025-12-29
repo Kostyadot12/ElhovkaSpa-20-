@@ -231,7 +231,7 @@ export default function Confirmations() {
       
       return { success: true, data: bookings, meta: data.meta };
     },
-    // НЕ используем автообновление - данные обновляются только по кнопке "Загрузить с API"
+    refetchInterval: 5000, // Автообновление каждые 5 секунд
   });
 
   const bookings = bookingsResponse?.data || [];
@@ -239,7 +239,7 @@ export default function Confirmations() {
   // Fetch confirmed booking IDs
   const { data: confirmedIdsResponse } = useQuery<{ success: boolean; data: number[] }>({
     queryKey: ['/api/confirmations/booking-ids'],
-    refetchInterval: 10000, // Auto-refresh every 10 seconds
+    refetchInterval: 5000, // Auto-refresh every 5 seconds
   });
   const confirmedBookingIds = new Set(confirmedIdsResponse?.data || []);
 
@@ -276,8 +276,8 @@ export default function Confirmations() {
       return response.json();
     },
     enabled: waitingBookingIds.length > 0,
-    staleTime: 1000 * 30, // 30 seconds
-    refetchInterval: 10000, // Auto-refresh every 10 seconds
+    staleTime: 1000 * 5,
+    refetchInterval: 5000, // Auto-refresh every 5 seconds
   });
   const smsStatusMap = smsStatusResponse?.data || {};
 
@@ -302,8 +302,8 @@ export default function Confirmations() {
       return response.json();
     },
     enabled: allBookingIds.length > 0,
-    staleTime: 1000 * 10,
-    refetchInterval: 10000,
+    staleTime: 1000 * 5,
+    refetchInterval: 5000,
   });
   const clientResponsesMap = clientResponsesResponse?.data || {};
 
