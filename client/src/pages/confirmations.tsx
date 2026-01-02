@@ -571,8 +571,8 @@ export default function Confirmations() {
         return;
       }
       
-      if (!uniquifyResult.success || !uniquifyResult.data?.uniquifiedTemplate) {
-        const errorMsg = uniquifyResult.error || 'Не удалось уникализировать сообщение';
+      if (!uniquifyResult.success || !uniquifyResult.data?.uniquified) {
+        const errorMsg = uniquifyResult.message || uniquifyResult.error || 'Не удалось уникализировать сообщение';
         console.error('[SMS Dialog] AI uniquification failed:', errorMsg);
         setGenerationError(errorMsg);
         setIsGeneratingMessage(false);
@@ -582,7 +582,7 @@ export default function Confirmations() {
       console.log('[SMS Dialog] AI uniquification successful');
       
       // Step 2: Применяем макросы к уникализированному шаблону
-      const uniquifiedTemplate = uniquifyResult.data.uniquifiedTemplate;
+      const uniquifiedTemplate = uniquifyResult.data.uniquified;
       const finalMessage = substituteMacros(uniquifiedTemplate, booking);
       
       setSmsMessage(finalMessage);
