@@ -155,6 +155,14 @@ export default function Confirmations() {
     return title.replace(/\b[A-ZА-Я]\d{2}\.\d{2,3}\.\d{3}\b\s*/gi, '').trim();
   };
 
+  // Сервисные записи - это записи для блокировки окна (без клиента И без услуги)
+  const isServiceBooking = (booking: BookingRecord): boolean => {
+    const hasClient = !!(booking.client?.id || booking.clients?.[0]?.id);
+    const hasServices = !!(booking.services && booking.services.length > 0);
+    // Сервисная запись = нет клиента И нет услуги
+    return !hasClient && !hasServices;
+  };
+
   const substituteMacros = (template: string, booking: BookingRecord): string => {
     const clientName = booking.client?.name || booking.clients?.[0]?.name || "Клиент";
     const company = companyDataMap.get(booking.company_id);
@@ -234,7 +242,13 @@ export default function Confirmations() {
     refetchInterval: 5000, // Автообновление каждые 5 секунд
   });
 
-  const bookings = bookingsResponse?.data || [];
+  const bookingsRaw = bookingsResponse?.data || [];
+  
+  // Фильтруем сервисные записи (без клиента И без услуги) - они используются для блокировки окна
+  const bookings = useMemo(() => 
+    bookingsRaw.filter(b => !isServiceBooking(b)), 
+    [bookingsRaw]
+  );
 
   // Fetch confirmed booking IDs
   const { data: confirmedIdsResponse } = useQuery<{ success: boolean; data: number[] }>({
@@ -896,8 +910,10 @@ export default function Confirmations() {
   // После завершения показываем обычные отфильтрованные записи
   const displayBookings = useMemo(() => {
     if (isStreaming && streamingBookings.length > 0) {
-      // Во время стриминга показываем все записи отсортированные по времени
-      return [...streamingBookings].sort((a, b) => a.datetime - b.datetime);
+      // Во время стриминга показываем все записи отсортированные по времени, исключая сервисные
+      return [...streamingBookings]
+        .filter(b => !isServiceBooking(b))
+        .sort((a, b) => a.datetime - b.datetime);
     }
     return sortedBookings;
   }, [isStreaming, streamingBookings, sortedBookings]);
