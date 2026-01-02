@@ -769,8 +769,11 @@ export default function Confirmations() {
   };
 
   // ========== SMS АВТОПИЛОТ ==========
-  // Функция отправки одного SMS (для автопилота)
-  const executeAutopilotSend = async (booking: BookingRecord): Promise<{ success: boolean; error?: string }> => {
+  // Функция отправки одного SMS (для автопилота) с retry при 429
+  const executeAutopilotSend = async (booking: BookingRecord, retryCount = 0): Promise<{ success: boolean; error?: string }> => {
+    const MAX_RETRIES = 3;
+    const RETRY_DELAY = 5000; // 5 секунд
+    
     const clientPhone = booking.client?.phone || booking.clients?.[0]?.phone;
     const clientName = booking.client?.name || booking.clients?.[0]?.name;
     const clientId = booking.client?.id || booking.clients?.[0]?.id;
@@ -793,6 +796,17 @@ export default function Confirmations() {
         template: autoTemplate.content,
         preserveDigitBlock: true,
       });
+      
+      // Проверяем на 429 (rate limit)
+      if (!uniquifyResponse.ok && uniquifyResponse.status === 429) {
+        if (retryCount < MAX_RETRIES) {
+          console.log(`[Autopilot] Rate limited (429), retrying in ${RETRY_DELAY/1000}s... (attempt ${retryCount + 1}/${MAX_RETRIES})`);
+          await new Promise(resolve => setTimeout(resolve, RETRY_DELAY));
+          return executeAutopilotSend(booking, retryCount + 1);
+        }
+        return { success: false, error: 'Превышен лимит запросов. Попробуйте позже.' };
+      }
+      
       const uniquifyResult = await uniquifyResponse.json();
       
       if (!uniquifyResult.success || !uniquifyResult.data?.uniquified) {
@@ -815,6 +829,16 @@ export default function Confirmations() {
         skipUniquify: true,
       });
       
+      // Проверяем на 429 (rate limit) при отправке SMS
+      if (!response.ok && response.status === 429) {
+        if (retryCount < MAX_RETRIES) {
+          console.log(`[Autopilot] Rate limited on send (429), retrying in ${RETRY_DELAY/1000}s... (attempt ${retryCount + 1}/${MAX_RETRIES})`);
+          await new Promise(resolve => setTimeout(resolve, RETRY_DELAY));
+          return executeAutopilotSend(booking, retryCount + 1);
+        }
+        return { success: false, error: 'Превышен лимит запросов. Попробуйте позже.' };
+      }
+      
       const result = await response.json();
       
       if (result.success) {
@@ -825,6 +849,12 @@ export default function Confirmations() {
         return { success: false, error: result.error || 'Ошибка отправки' };
       }
     } catch (error: any) {
+      // Проверяем если это 429 в виде исключения
+      if (error.message?.includes('429') && retryCount < MAX_RETRIES) {
+        console.log(`[Autopilot] Rate limited (exception), retrying in ${RETRY_DELAY/1000}s...`);
+        await new Promise(resolve => setTimeout(resolve, RETRY_DELAY));
+        return executeAutopilotSend(booking, retryCount + 1);
+      }
       return { success: false, error: error.message || 'Неизвестная ошибка' };
     }
   };

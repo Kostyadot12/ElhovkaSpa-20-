@@ -100,22 +100,47 @@ function extractShortTitle(fullTitle: string): string {
 // Rate limiters for different endpoint types
 const generalLimiter = rateLimit({
   windowMs: 60 * 1000, // 1 minute
-  max: 30, // 30 requests per minute
+  max: 120, // 120 requests per minute (increased from 30)
   message: "Too many requests, please try again later.",
+  standardHeaders: true,
+  legacyHeaders: false,
+  // Skip polling endpoints - they have their own higher limit
+  skip: (req) => {
+    const pollingPaths = [
+      '/api/confirmations/client-responses',
+      '/api/sms/booking-status',
+      '/api/bookings/light',
+      '/api/confirmations/booking-ids',
+    ];
+    return pollingPaths.some(path => req.path === path);
+  },
+});
+
+// High limit for polling endpoints (called frequently by frontend)
+const pollingLimiter = rateLimit({
+  windowMs: 60 * 1000, // 1 minute
+  max: 300, // 300 requests per minute for polling
+  message: "Too many polling requests.",
   standardHeaders: true,
   legacyHeaders: false,
 });
 
 const costlyLimiter = rateLimit({
   windowMs: 60 * 1000, // 1 minute
-  max: 10, // 10 requests per minute for expensive operations
+  max: 20, // 20 requests per minute for expensive operations (increased from 10)
   message: "Too many requests to this resource, please try again later.",
   standardHeaders: true,
   legacyHeaders: false,
 });
 
 export async function registerRoutes(app: Express): Promise<Server> {
-  // Apply general rate limiter to all API routes
+  // Apply polling limiter to frequently called endpoints FIRST
+  app.use("/api/confirmations/client-responses", pollingLimiter);
+  app.use("/api/sms/booking-status", pollingLimiter);
+  app.use("/api/bookings/light", pollingLimiter);
+  app.use("/api/confirmations/booking-ids", pollingLimiter);
+  
+  // Apply general rate limiter to all API routes (skips polling endpoints)
   app.use("/api", generalLimiter);
   
   // Получить публичную конфигурацию
