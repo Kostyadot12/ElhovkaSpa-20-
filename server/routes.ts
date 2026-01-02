@@ -2720,8 +2720,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }
       
       // Удаляем медицинские коды типа "А14.01.013" перед AI обработкой
-      // Паттерн: буква(ы) + цифры с точками (например: А14.01.013, B01.057.001)
-      const cleanedTemplate = template.replace(/[А-ЯA-Z]\d{1,2}(?:\.\d{1,3}){1,3}/gi, '').replace(/\s{2,}/g, ' ').trim();
+      // Паттерн: кириллическая или латинская буква + цифры с точками
+      const medicalCodePattern = /[А-Яа-яA-Za-z]\d{1,2}\.\d{1,3}\.\d{1,3}/g;
+      const cleanedTemplate = template.replace(medicalCodePattern, '').replace(/\s{2,}/g, ' ').trim();
+      console.log('[AI Template Uniquify] Original:', template.substring(0, 100));
+      console.log('[AI Template Uniquify] Cleaned:', cleanedTemplate.substring(0, 100));
       console.log('[AI Template Uniquify] Removed medical codes, original length:', template.length, 'cleaned:', cleanedTemplate.length);
       
       const settings = await storage.getAiSettings();
