@@ -1377,11 +1377,7 @@ export default function Confirmations() {
                             size="sm"
                             variant="outline"
                             className="flex-1"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setPendingSmsBooking(booking);
-                              setConfirmSmsDialogOpen(true);
-                            }}
+                            onClick={(e) => handleOpenSmsDialog(booking, e)}
                             disabled={isSending}
                             data-testid={`button-send-sms-${booking.id}`}
                           >
