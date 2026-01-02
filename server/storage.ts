@@ -1003,14 +1003,17 @@ export class DbStorage implements IStorage {
 
   async getSmsChatsByPhone(): Promise<{ phone: string; clientName: string | null; lastMessage: string; lastMessageAt: Date; unreadCount: number }[]> {
     const result = await db.execute(sql`
-      SELECT DISTINCT ON (phone) 
-        phone,
-        client_name as "clientName",
-        message as "lastMessage",
-        created_at as "lastMessageAt",
-        0 as "unreadCount"
-      FROM sms_messages
-      ORDER BY phone, created_at DESC
+      SELECT * FROM (
+        SELECT DISTINCT ON (phone) 
+          phone,
+          client_name as "clientName",
+          message as "lastMessage",
+          created_at as "lastMessageAt",
+          0 as "unreadCount"
+        FROM sms_messages
+        ORDER BY phone, created_at DESC
+      ) AS chats
+      ORDER BY "lastMessageAt" DESC
     `);
     return result.rows as any;
   }
