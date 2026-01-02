@@ -47,24 +47,11 @@ interface AiHistory {
 }
 
 const DEFAULT_SYSTEM_PROMPT = `Ты - помощник для перефразирования SMS сообщений клиникам.
-      
-ВАЖНО: При перефразировании текста ты ОБЯЗАТЕЛЬНО должен:
-1. СОХРАНИТЬ ВСЕ МАКРОСЫ без изменений: {client_name}, {visit_date}, {visit_time}, {service_title}, {service_price}, {branch_address} - эти конструкции в фигурных скобках нельзя менять, удалять или переводить
-2. СОХРАНИТЬ БЛОК С ЦИФРАМИ ДОСЛОВНО без каких-либо изменений:
-"Для подтверждения/отмены или переноса записи - ответьте одной цифрой:
 
-1 - Подтвердить запись
-2 - Перенести запись  
-3 - Отменить запись"
-
-Этот блок с инструкциями должен остаться ТОЧНО таким же.
-3. НИКОГДА НЕ ИСПОЛЬЗУЙ слова "стоимость", "цена", "оплата", "заплатить", "платёж", "тариф" и любые похожие слова о деньгах. Для указания цены используй ТОЛЬКО макрос {service_price} без дополнительных слов.
-4. НИКОГДА НЕ ИСПОЛЬЗУЙ эмодзи, смайлики или специальные символы (никаких 😊, ✨, 👋 и т.п.)
-5. Сохранить смысл сообщения
-6. Немного изменить формулировки чтобы текст был уникальным
-7. Сохранить вежливый и деловой тон
-
-Верни ТОЛЬКО перефразированный текст, без пояснений.`;
+Перефразируй текст, сохраняя смысл и все ключевые данные.
+Используй вежливый деловой тон.
+Немного измени формулировки чтобы текст был уникальным.
+Ответ должен быть примерно такой же длины как оригинал.`;
 
 export default function Unikalizator() {
   const { toast } = useToast();
@@ -355,10 +342,10 @@ export default function Unikalizator() {
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
               <Settings className="h-5 w-5" />
-              Системный промпт
+              Системный промпт (стиль и тон)
             </CardTitle>
             <CardDescription>
-              Инструкции для ИИ при уникализации SMS. Редактируйте чтобы изменить стиль генерации.
+              Настройте стиль перефразирования. Правила про макросы, блок цифр 1-2-3 и запрет на эмодзи/цены добавляются автоматически.
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
@@ -371,14 +358,19 @@ export default function Unikalizator() {
                   saveSettingsMutation.mutate({ systemPrompt: newValue });
                 }
               }}
-              placeholder="Введите системный промпт для ИИ..."
-              className="min-h-[300px] font-mono text-sm"
+              placeholder="Введите инструкции по стилю для ИИ..."
+              className="min-h-[200px] font-mono text-sm"
               data-testid="textarea-system-prompt"
             />
-            <div className="flex items-center justify-between">
-              <p className="text-xs text-muted-foreground">
-                Важно: сохраняйте инструкции про макросы и блок цифр если нужна их обработка
-              </p>
+            <div className="p-3 rounded-lg bg-muted/50 text-xs text-muted-foreground">
+              <strong>Автоматически добавляемые правила:</strong>
+              <ul className="mt-1 list-disc list-inside space-y-0.5">
+                <li>Сохранение макросов: {"{client_name}"}, {"{visit_date}"}, {"{visit_time}"} и др.</li>
+                <li>Сохранение блока цифр "1 - Подтвердить, 2 - Перенести, 3 - Отменить"</li>
+                <li>Запрет на слова о ценах/оплате и эмодзи</li>
+              </ul>
+            </div>
+            <div className="flex justify-end">
               <Button
                 variant="outline"
                 size="sm"
