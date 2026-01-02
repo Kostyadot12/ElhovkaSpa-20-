@@ -117,6 +117,7 @@ export default function Confirmations() {
   const [bulkSmsMessage, setBulkSmsMessage] = useState("");
   const [bulkEnableAutoActions, setBulkEnableAutoActions] = useState(true);
   const [isSendingQuickSms, setIsSendingQuickSms] = useState(false);
+  const [showOnlyWithoutSms, setShowOnlyWithoutSms] = useState(false);
   
   // Состояния для пре-генерации SMS при открытии диалога
   const [isGeneratingMessage, setIsGeneratingMessage] = useState(false);
@@ -999,14 +1000,30 @@ export default function Confirmations() {
   // Во время стриминга показываем стримящиеся записи (все, не только waiting)
   // После завершения показываем обычные отфильтрованные записи
   const displayBookings = useMemo(() => {
+    let result: BookingRecord[];
     if (isStreaming && streamingBookings.length > 0) {
       // Во время стриминга показываем все записи отсортированные по времени, исключая сервисные
-      return [...streamingBookings]
+      result = [...streamingBookings]
         .filter(b => !isServiceBooking(b))
         .sort((a, b) => a.datetime - b.datetime);
+    } else {
+      result = sortedBookings;
     }
-    return sortedBookings;
-  }, [isStreaming, streamingBookings, sortedBookings]);
+    
+    // Фильтр: показывать только тех, кому ещё не отправляли SMS сегодня
+    if (showOnlyWithoutSms) {
+      const today = new Date();
+      today.setHours(0, 0, 0, 0);
+      result = result.filter(b => {
+        const smsStatus = smsStatusMap[b.id];
+        if (!smsStatus) return true; // SMS не отправляли
+        const sentAt = new Date(smsStatus.sentAt);
+        return sentAt < today; // SMS отправляли, но не сегодня
+      });
+    }
+    
+    return result;
+  }, [isStreaming, streamingBookings, sortedBookings, showOnlyWithoutSms, smsStatusMap]);
 
   const handleConfirmBooking = (booking: BookingRecord, e: React.MouseEvent) => {
     e.stopPropagation();
@@ -1120,8 +1137,17 @@ export default function Confirmations() {
           </Button>
         )}
 
+        <Button
+          variant={showOnlyWithoutSms ? "default" : "outline"}
+          onClick={() => setShowOnlyWithoutSms(!showOnlyWithoutSms)}
+          data-testid="button-filter-no-sms"
+        >
+          <MessageCircle className="mr-2 h-4 w-4" />
+          {showOnlyWithoutSms ? "Без SMS" : "Все записи"}
+        </Button>
+
         <Badge variant="secondary" className="text-sm" data-testid="badge-total-records">
-          Записей: {stats.total}
+          Записей: {displayBookings.length}{showOnlyWithoutSms ? ` (из ${stats.total})` : ''}
         </Badge>
       </div>
 
