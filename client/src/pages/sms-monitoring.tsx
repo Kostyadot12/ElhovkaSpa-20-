@@ -112,20 +112,27 @@ export default function SmsMonitoring() {
 
   const chats = chatsResponse?.data || [];
 
-  const { data: messagesResponse, isLoading: messagesLoading } = useQuery<{ success: boolean; data: SmsMessage[] }>({
-    queryKey: ['/api/sms/messages', selectedPhone],
+  // Query for all messages (for statistics)
+  const { data: allMessagesResponse } = useQuery<{ success: boolean; data: SmsMessage[] }>({
+    queryKey: ['/api/sms/messages'],
+    refetchInterval: 10000,
+  });
+
+  const allMessages = allMessagesResponse?.data || [];
+
+  // Query for selected conversation messages (filtered by phone)
+  const { data: conversationResponse, isLoading: messagesLoading } = useQuery<{ success: boolean; data: SmsMessage[] }>({
+    queryKey: [`/api/sms/messages?phone=${encodeURIComponent(selectedPhone || '')}`],
     enabled: !!selectedPhone,
     refetchInterval: 3000,
   });
 
-  const allMessages = messagesResponse?.data || [];
-
   const conversationMessages = useMemo(() => {
-    if (!selectedPhone) return [];
-    return allMessages
-      .filter(msg => msg.phone === selectedPhone)
-      .sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
-  }, [allMessages, selectedPhone]);
+    if (!selectedPhone || !conversationResponse?.data) return [];
+    return [...conversationResponse.data].sort((a, b) => 
+      new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()
+    );
+  }, [conversationResponse?.data, selectedPhone]);
 
   const filteredChats = useMemo(() => {
     if (!searchQuery.trim()) return chats;
