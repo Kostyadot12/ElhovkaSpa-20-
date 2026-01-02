@@ -301,7 +301,7 @@ export default function Unikalizator() {
                 <Label htmlFor="baseUrl">Base URL</Label>
                 <Input
                   id="baseUrl"
-                  defaultValue={settings?.baseUrl || 'https://openrouter.ai/api/v1'}
+                  defaultValue={settings?.baseUrl || 'https://api.moonshot.ai/v1'}
                   onBlur={(e) => {
                     if (e.target.value !== settings?.baseUrl) {
                       saveSettingsMutation.mutate({ baseUrl: e.target.value });
@@ -314,7 +314,7 @@ export default function Unikalizator() {
                 <Label htmlFor="model">Модель</Label>
                 <Input
                   id="model"
-                  defaultValue={settings?.model || 'moonshotai/kimi-k2-0711-instruct'}
+                  defaultValue={settings?.model || 'kimi-k2-0711-preview'}
                   onBlur={(e) => {
                     if (e.target.value !== settings?.model) {
                       saveSettingsMutation.mutate({ model: e.target.value });
@@ -323,7 +323,7 @@ export default function Unikalizator() {
                   data-testid="input-model"
                 />
                 <p className="text-xs text-muted-foreground">
-                  Формат OpenRouter: provider/model-name
+                  Модели Moonshot: kimi-k2-0711-preview, kimi-k2-turbo-preview
                 </p>
               </div>
             </div>

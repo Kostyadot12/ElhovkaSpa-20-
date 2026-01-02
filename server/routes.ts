@@ -2538,9 +2538,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return res.json({ 
           success: true, 
           data: {
-            provider: 'openrouter',
-            model: 'moonshotai/kimi-k2-0711-instruct',
-            baseUrl: 'https://openrouter.ai/api/v1',
+            provider: 'moonshot',
+            model: 'kimi-k2-0711-preview',
+            baseUrl: 'https://api.moonshot.ai/v1',
             isEnabled: false,
             isConfigured: false,
             temperature: 0.7,
@@ -2635,7 +2635,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return res.status(500).json({ success: false, message: "Failed to decrypt API key" });
       }
       
-      // Вызов OpenRouter/Kimi API с таймаутом 60 секунд
+      // Вызов Moonshot.ai Kimi API с таймаутом 60 секунд
       console.log(`[AI Uniquify] Starting request to ${settings.baseUrl} with model ${settings.model}...`);
       const startTime = Date.now();
       
@@ -2649,8 +2649,6 @@ export async function registerRoutes(app: Express): Promise<Server> {
           headers: {
             'Authorization': `Bearer ${decryptedKey}`,
             'Content-Type': 'application/json',
-            'HTTP-Referer': 'https://yclients-dashboard.replit.app',
-            'X-Title': 'YClients SMS Uniquify',
           },
           body: JSON.stringify({
             model: settings.model,
@@ -2788,8 +2786,6 @@ export async function registerRoutes(app: Express): Promise<Server> {
               headers: {
                 'Authorization': `Bearer ${decryptedKey}`,
                 'Content-Type': 'application/json',
-                'HTTP-Referer': 'https://yclients-dashboard.replit.app',
-                'X-Title': 'YClients SMS Template Uniquify',
               },
               body: JSON.stringify({
                 model: settings.model,
