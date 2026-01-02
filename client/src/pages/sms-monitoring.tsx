@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useRef } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useSearch, useLocation } from "wouter";
 import {
@@ -16,12 +16,10 @@ import {
   MessageSeparator,
 } from "@chatscope/chat-ui-kit-react";
 import "@chatscope/chat-ui-kit-styles/dist/default/styles.min.css";
-import { Webhook, Copy, Check, RefreshCw, Download, Wifi, WifiOff, ExternalLink, User, Loader2, ArrowUpRight, ArrowDownLeft, Percent, MessageCircle, Settings2 } from "lucide-react";
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
+import { RefreshCw, Download, Wifi, WifiOff, ExternalLink, Loader2, ArrowUpRight, ArrowDownLeft, Percent, MessageCircle, Settings2 } from "lucide-react";
+import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { cn } from "@/lib/utils";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
@@ -84,16 +82,11 @@ export default function SmsMonitoring() {
   const [, navigate] = useLocation();
   const [selectedPhone, setSelectedPhone] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
-  const [copied, setCopied] = useState(false);
   const [bookingDialogOpen, setBookingDialogOpen] = useState(false);
   const [selectedBooking, setSelectedBooking] = useState<BookingRecord | null>(null);
   const [loadingBookings, setLoadingBookings] = useState(false);
   const [initialPhoneHandled, setInitialPhoneHandled] = useState(false);
-  const [sidebarVisible, setSidebarVisible] = useState(true);
-  const messageListRef = useRef<HTMLDivElement>(null);
   const { toast } = useToast();
-
-  const webhookUrl = `${window.location.origin}/api/sms/webhook`;
 
   const { data: statusResponse } = useQuery<{ 
     success: boolean; 
@@ -169,12 +162,6 @@ export default function SmsMonitoring() {
     }
   }, [searchString, chats, initialPhoneHandled, navigate]);
 
-  useEffect(() => {
-    if (messageListRef.current) {
-      messageListRef.current.scrollTop = messageListRef.current.scrollHeight;
-    }
-  }, [conversationMessages]);
-
   const sendSmsMutation = useMutation({
     mutationFn: async (data: { phone: string; message: string; clientName?: string }) => {
       const response = await apiRequest('POST', '/api/sms/send', data);
@@ -218,12 +205,6 @@ export default function SmsMonitoring() {
       message: text.trim(),
       clientName: selectedChat?.clientName || undefined,
     });
-  };
-
-  const handleCopyWebhook = () => {
-    navigator.clipboard.writeText(webhookUrl);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
   };
 
   const handleClientClick = async () => {
@@ -285,18 +266,13 @@ export default function SmsMonitoring() {
   }, [conversationMessages]);
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <h1 className="text-3xl font-semibold mb-2">Чаты SMS</h1>
-          <p className="text-muted-foreground">
-            Переписка с клиентами через TextBee
-          </p>
-        </div>
-        <div className="flex items-center gap-3">
+    <div className="space-y-3">
+      {/* Compact header with stats */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-4">
           <Badge 
             variant={connectionStatus.connected ? "default" : "secondary"} 
-            className={connectionStatus.connected ? "bg-green-600" : ""}
+            className={cn("text-xs", connectionStatus.connected ? "bg-green-600" : "")}
             data-testid="badge-connection-status"
           >
             {connectionStatus.connected ? (
@@ -307,94 +283,64 @@ export default function SmsMonitoring() {
             ) : (
               <>
                 <WifiOff className="h-3 w-3 mr-1" />
-                {connectionStatus.testMode ? "Тестовый режим" : "Отключено"}
+                {connectionStatus.testMode ? "Тест" : "Откл"}
               </>
             )}
           </Badge>
+          <div className="hidden sm:flex items-center gap-3 text-xs text-muted-foreground">
+            <span className="flex items-center gap-1">
+              <ArrowUpRight className="h-3 w-3" />
+              {stats.sentToday}
+            </span>
+            <span className="flex items-center gap-1">
+              <ArrowDownLeft className="h-3 w-3" />
+              {stats.receivedToday}
+            </span>
+            <span className="flex items-center gap-1">
+              <Percent className="h-3 w-3" />
+              {stats.deliveryRate}%
+            </span>
+            <span className="flex items-center gap-1">
+              <MessageCircle className="h-3 w-3" />
+              {stats.totalChats}
+            </span>
+          </div>
+        </div>
+        <div className="flex items-center gap-2">
           <Button
-            variant="outline"
+            variant="ghost"
+            size="sm"
             onClick={() => syncSmsMutation.mutate()}
             disabled={syncSmsMutation.isPending || !connectionStatus.connected}
             data-testid="button-sync-sms"
           >
             {syncSmsMutation.isPending ? (
-              <>
-                <RefreshCw className="h-4 w-4 mr-2 animate-spin" />
-                Синхронизация...
-              </>
+              <RefreshCw className="h-4 w-4 animate-spin" />
             ) : (
-              <>
-                <Download className="h-4 w-4 mr-2" />
-                Синхронизировать
-              </>
+              <Download className="h-4 w-4" />
             )}
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => navigate('/settings')}
+            data-testid="button-settings"
+          >
+            <Settings2 className="h-4 w-4" />
           </Button>
         </div>
       </div>
 
-      <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
-        <Card data-testid="card-stat-sent">
-          <CardHeader className="flex flex-row items-center justify-between gap-2 space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Отправлено сегодня</CardTitle>
-            <ArrowUpRight className="h-4 w-4 text-muted-foreground" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold">{stats.sentToday}</div>
-          </CardContent>
-        </Card>
-
-        <Card data-testid="card-stat-received">
-          <CardHeader className="flex flex-row items-center justify-between gap-2 space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Получено сегодня</CardTitle>
-            <ArrowDownLeft className="h-4 w-4 text-muted-foreground" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold">{stats.receivedToday}</div>
-          </CardContent>
-        </Card>
-
-        <Card data-testid="card-stat-delivery">
-          <CardHeader className="flex flex-row items-center justify-between gap-2 space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Доставляемость</CardTitle>
-            <Percent className="h-4 w-4 text-muted-foreground" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold">{stats.deliveryRate}%</div>
-          </CardContent>
-        </Card>
-
-        <Card data-testid="card-stat-total">
-          <CardHeader className="flex flex-row items-center justify-between gap-2 space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Всего чатов</CardTitle>
-            <MessageCircle className="h-4 w-4 text-muted-foreground" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold">{stats.totalChats}</div>
-          </CardContent>
-        </Card>
-      </div>
-
-      <Tabs defaultValue="chats" className="space-y-4">
-        <TabsList data-testid="tabs-sms">
-          <TabsTrigger value="chats" data-testid="tab-chats">
-            <MessageCircle className="h-4 w-4 mr-2" />
-            Чаты
-          </TabsTrigger>
-          <TabsTrigger value="webhooks" data-testid="tab-webhooks">
-            <Webhook className="h-4 w-4 mr-2" />
-            Вебхуки
-          </TabsTrigger>
-        </TabsList>
-
-        <TabsContent value="chats" className="space-y-4">
-          <Card className="overflow-hidden p-0">
-            <div 
-              style={{ 
-                height: '600px',
-                position: 'relative'
-              }}
-              className="chatscope-container"
-            >
+      {/* Main chat area */}
+      <Card className="overflow-hidden p-0">
+        <div 
+          style={{ 
+            height: 'calc(100vh - 180px)',
+            minHeight: '500px',
+            position: 'relative'
+          }}
+          className="chatscope-container"
+        >
               <MainContainer responsive>
                 <Sidebar 
                   position="left" 
@@ -534,67 +480,6 @@ export default function SmsMonitoring() {
               </MainContainer>
             </div>
           </Card>
-        </TabsContent>
-
-        <TabsContent value="webhooks" className="space-y-4">
-          <Card>
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2">
-                <Webhook className="h-5 w-5" />
-                Настройка вебхуков
-              </CardTitle>
-              <CardDescription>
-                Настройте TextBee для отправки уведомлений о входящих SMS
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              <div>
-                <label className="text-sm font-medium mb-2 block">URL вашего вебхука</label>
-                <div className="flex gap-2">
-                  <Input 
-                    value={webhookUrl} 
-                    readOnly 
-                    className="font-mono text-sm"
-                    data-testid="input-webhook-url"
-                  />
-                  <Button 
-                    size="icon" 
-                    variant="outline" 
-                    onClick={handleCopyWebhook}
-                    data-testid="button-copy-webhook"
-                  >
-                    {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
-                  </Button>
-                </div>
-              </div>
-              
-              <div className="space-y-3 text-sm">
-                <h4 className="font-medium">Инструкция по настройке:</h4>
-                <ol className="list-decimal list-inside space-y-2 text-muted-foreground">
-                  <li>Откройте приложение TextBee на Android устройстве</li>
-                  <li>Перейдите в раздел <span className="font-medium">Settings → Webhooks</span></li>
-                  <li>Нажмите <span className="font-medium">Add Webhook</span></li>
-                  <li>Вставьте URL вебхука выше</li>
-                  <li>Выберите событие <span className="font-medium">sms:received</span></li>
-                  <li>Сохраните настройки</li>
-                </ol>
-              </div>
-
-              <div className="bg-muted/50 rounded-lg p-4">
-                <h4 className="font-medium mb-2 text-sm">Формат входящих данных:</h4>
-                <pre className="text-xs bg-background p-3 rounded border overflow-x-auto">
-{`{
-  "webhookEvent": "sms:received",
-  "sender": "+79001234567",
-  "message": "Текст сообщения",
-  "messageId": "unique-id"
-}`}
-                </pre>
-              </div>
-            </CardContent>
-          </Card>
-        </TabsContent>
-      </Tabs>
 
       <BookingDetailDialog
         booking={selectedBooking}

@@ -42,7 +42,7 @@ const menuItems = [
     icon: Users,
   },
   {
-    title: "Мониторинг SMS",
+    title: "Чаты",
     url: "/sms-monitoring",
     icon: MessageSquare,
   },
