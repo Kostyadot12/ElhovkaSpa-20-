@@ -74,6 +74,7 @@ export interface IStorage {
     endDate?: number;
     companyId?: number;
   }): Promise<any[]>;
+  getBookingsByIds(ids: number[]): Promise<Booking[]>;
   
   // Goods Transactions methods
   getGoodsTransactions(filters: {
@@ -120,6 +121,10 @@ export interface IStorage {
   markActionHandled(id: number, action: string, clientResponse?: string): Promise<void>;
   getLastSmsForBookings(bookingIds: number[]): Promise<Map<number, { sentAt: Date; status: string }>>;
   getBookingClientResponses(bookingIds: number[]): Promise<Map<number, string>>;
+  
+  // Transfer management methods
+  getAllTransfers(): Promise<SmsMessage[]>;
+  ignoreTransfer(bookingId: number): Promise<void>;
   
   // Local Confirmation methods
   getLocalConfirmations(filters?: { startDate?: Date; endDate?: Date; companyId?: number }): Promise<LocalConfirmation[]>;
@@ -612,6 +617,14 @@ export class DbStorage implements IStorage {
     return result.rows;
   }
 
+  async getBookingsByIds(ids: number[]): Promise<Booking[]> {
+    if (ids.length === 0) return [];
+    
+    return db.select().from(bookings)
+      .where(sql`${bookings.id} IN (${sql.join(ids.map(id => sql`${id}`), sql`, `)})`)
+      .orderBy(desc(bookings.datetime));
+  }
+
   // Goods Transactions methods
   async getGoodsTransactions(filters: {
     startDate?: number;
@@ -1074,6 +1087,28 @@ export class DbStorage implements IStorage {
     }
     
     return result;
+  }
+
+  // Transfer management methods
+  async getAllTransfers(): Promise<SmsMessage[]> {
+    // Get all SMS with clientResponse = 'transfer' that are not ignored
+    return db.select().from(smsMessages)
+      .where(and(
+        eq(smsMessages.clientResponse, 'transfer'),
+        eq(smsMessages.direction, 'outgoing'),
+        sql`${smsMessages.transferIgnored} IS NOT TRUE`
+      ))
+      .orderBy(desc(smsMessages.handledAt));
+  }
+
+  async ignoreTransfer(bookingId: number): Promise<void> {
+    // Mark all transfers for this booking as ignored
+    await db.update(smsMessages)
+      .set({ transferIgnored: true })
+      .where(and(
+        eq(smsMessages.bookingId, bookingId),
+        eq(smsMessages.clientResponse, 'transfer')
+      ));
   }
 
   // Local Confirmation methods

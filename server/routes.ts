@@ -742,6 +742,32 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  // Get bookings by IDs
+  app.post("/api/bookings/by-ids", async (req, res) => {
+    try {
+      const { ids } = req.body;
+      
+      if (!Array.isArray(ids) || ids.length === 0) {
+        return res.json({ success: true, data: [] });
+      }
+
+      // Fetch bookings from local database by IDs
+      const bookings = await storage.getBookingsByIds(ids);
+      
+      res.json({
+        success: true,
+        data: bookings,
+      });
+    } catch (error: any) {
+      console.error("Error in /api/bookings/by-ids:", error);
+      res.status(500).json({
+        success: false,
+        data: [],
+        message: error.message,
+      });
+    }
+  });
+
   // Update booking attendance status
   app.put("/api/bookings/:id/status", async (req, res) => {
     try {
@@ -2453,6 +2479,29 @@ export async function registerRoutes(app: Express): Promise<Server> {
       res.json({ success: true, data: savedMessage });
     } catch (error: any) {
       console.error("Error processing SMS webhook:", error);
+      res.status(500).json({ success: false, message: error.message });
+    }
+  });
+
+  // Transfer API routes
+  app.get("/api/transfers", async (req, res) => {
+    try {
+      const transfers = await storage.getAllTransfers();
+      res.json({ success: true, data: transfers });
+    } catch (error: any) {
+      res.status(500).json({ success: false, message: error.message });
+    }
+  });
+
+  app.post("/api/transfers/:bookingId/ignore", async (req, res) => {
+    try {
+      const bookingId = parseInt(req.params.bookingId, 10);
+      if (isNaN(bookingId)) {
+        return res.status(400).json({ success: false, message: "Invalid booking ID" });
+      }
+      await storage.ignoreTransfer(bookingId);
+      res.json({ success: true });
+    } catch (error: any) {
       res.status(500).json({ success: false, message: error.message });
     }
   });
