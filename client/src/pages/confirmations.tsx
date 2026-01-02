@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import { useQuery, useMutation, useIsFetching } from "@tanstack/react-query";
 import { useLocation } from "wouter";
 import { format } from "date-fns";
@@ -509,6 +509,9 @@ export default function Confirmations() {
     });
   };
 
+  // Ref для отслеживания текущего booking при генерации (защита от race conditions)
+  const currentGenerationBookingId = useRef<number | null>(null);
+  
   const handleOpenSmsDialog = async (booking: BookingRecord, e?: React.MouseEvent) => {
     e?.stopPropagation();
     setSmsBooking(booking);
@@ -517,23 +520,56 @@ export default function Confirmations() {
     setIsGeneratingMessage(true);
     setSmsDialogOpen(true);
     
+    // Сохраняем ID текущего booking для защиты от race conditions
+    const bookingId = booking.id;
+    currentGenerationBookingId.current = bookingId;
+    
     // Автоматически начинаем генерацию уникализированного сообщения
     try {
-      // Ищем шаблон "Автоподтверждение"
-      const autoTemplate = templates.find(t => t.name === "Автоподтверждение");
-      if (!autoTemplate) {
-        setGenerationError("Шаблон 'Автоподтверждение' не найден");
+      // Получаем шаблоны напрямую из queryClient (свежие данные)
+      let templatesData: SmsTemplate[] = [];
+      
+      // Ждём загрузки шаблонов через ensureQueryData (макс 10 секунд)
+      console.log('[SMS Dialog] Ensuring templates are loaded...');
+      try {
+        const result = await queryClient.ensureQueryData<{ success: boolean; data: SmsTemplate[] }>({
+          queryKey: ['/api/sms/templates'],
+          staleTime: 1000 * 60, // 1 minute
+        });
+        templatesData = result?.data || [];
+      } catch (err) {
+        console.error('[SMS Dialog] Failed to load templates:', err);
+      }
+      
+      // Проверяем что диалог всё ещё открыт для того же клиента
+      if (currentGenerationBookingId.current !== bookingId) {
+        console.log('[SMS Dialog] Booking changed, aborting generation');
         setIsGeneratingMessage(false);
         return;
       }
       
-      console.log('[SMS Dialog] Starting AI uniquification...');
+      // Ищем шаблон "Автоподтверждение"
+      const autoTemplate = templatesData.find(t => t.name === "Автоподтверждение");
+      if (!autoTemplate) {
+        setGenerationError("Шаблон 'Автоподтверждение' не найден. Создайте шаблон с таким названием в SMS мониторинге.");
+        setIsGeneratingMessage(false);
+        return;
+      }
+      
+      console.log('[SMS Dialog] Starting AI uniquification for booking', bookingId);
       
       // Step 1: AI уникализация шаблона
       const uniquifyResponse = await apiRequest('POST', '/api/ai/uniquify-template', {
         template: autoTemplate.content,
       });
       const uniquifyResult = await uniquifyResponse.json();
+      
+      // Проверяем что диалог всё ещё открыт для того же клиента
+      if (currentGenerationBookingId.current !== bookingId) {
+        console.log('[SMS Dialog] Booking changed during generation, discarding result');
+        setIsGeneratingMessage(false);
+        return;
+      }
       
       if (!uniquifyResult.success || !uniquifyResult.data?.uniquifiedTemplate) {
         const errorMsg = uniquifyResult.error || 'Не удалось уникализировать сообщение';
@@ -554,6 +590,11 @@ export default function Confirmations() {
       console.log('[SMS Dialog] Message ready for sending');
       
     } catch (error: any) {
+      // Проверяем что диалог всё ещё открыт для того же клиента
+      if (currentGenerationBookingId.current !== bookingId) {
+        setIsGeneratingMessage(false);
+        return;
+      }
       console.error('[SMS Dialog] Error generating message:', error);
       setGenerationError(error.message || 'Ошибка генерации сообщения');
       setIsGeneratingMessage(false);
