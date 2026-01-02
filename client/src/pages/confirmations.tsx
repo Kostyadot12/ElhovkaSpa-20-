@@ -3,7 +3,7 @@ import { useQuery, useMutation, useIsFetching } from "@tanstack/react-query";
 import { useLocation } from "wouter";
 import { format } from "date-fns";
 import { ru } from "date-fns/locale";
-import { Phone, User, MapPin, Clock, Calendar, CheckCircle2, XCircle, AlertCircle, Download, RefreshCw, MessageSquare, MessageCircle, Send, Plus, X, ThumbsUp, Users, ArrowRightLeft, Ban, ExternalLink } from "lucide-react";
+import { Phone, User, MapPin, Clock, Calendar, CheckCircle2, XCircle, AlertCircle, Download, RefreshCw, MessageSquare, MessageCircle, Send, Plus, X, ThumbsUp, Users, ArrowRightLeft, Ban, ExternalLink, Timer } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -118,6 +118,17 @@ export default function Confirmations() {
   const [bulkEnableAutoActions, setBulkEnableAutoActions] = useState(true);
   const [isSendingQuickSms, setIsSendingQuickSms] = useState(false);
   const [showOnlyWithoutSms, setShowOnlyWithoutSms] = useState(false);
+  
+  // SMS Автопилот - имитация ручной работы оператора
+  const [autopilotActive, setAutopilotActive] = useState(false);
+  const [autopilotQueue, setAutopilotQueue] = useState<BookingRecord[]>([]);
+  const [autopilotCurrentIndex, setAutopilotCurrentIndex] = useState(0);
+  const [autopilotCountdown, setAutopilotCountdown] = useState(0);
+  const [autopilotStatus, setAutopilotStatus] = useState<'idle' | 'sending' | 'waiting' | 'completed' | 'stopped'>('idle');
+  const [autopilotLastResult, setAutopilotLastResult] = useState<{ success: boolean; name: string; error?: string } | null>(null);
+  const autopilotTimerRef = useRef<NodeJS.Timeout | null>(null);
+  const autopilotCountdownRef = useRef<NodeJS.Timeout | null>(null);
+  const autopilotAbortRef = useRef(false);
   
   // Состояния для пре-генерации SMS при открытии диалога
   const [isGeneratingMessage, setIsGeneratingMessage] = useState(false);
@@ -757,6 +768,191 @@ export default function Confirmations() {
     }
   };
 
+  // ========== SMS АВТОПИЛОТ ==========
+  // Функция отправки одного SMS (для автопилота)
+  const executeAutopilotSend = async (booking: BookingRecord): Promise<{ success: boolean; error?: string }> => {
+    const clientPhone = booking.client?.phone || booking.clients?.[0]?.phone;
+    const clientName = booking.client?.name || booking.clients?.[0]?.name;
+    const clientId = booking.client?.id || booking.clients?.[0]?.id;
+    
+    if (!clientPhone) {
+      return { success: false, error: 'Нет телефона' };
+    }
+    
+    // Загружаем шаблоны если нужно
+    const templatesData = queryClient.getQueryData<{ success: boolean; data: SmsTemplate[] }>(['/api/sms/templates']);
+    const autoTemplate = templatesData?.data?.find(t => t.name === "Автоподтверждение");
+    
+    if (!autoTemplate) {
+      return { success: false, error: 'Шаблон "Автоподтверждение" не найден' };
+    }
+    
+    try {
+      // Step 1: AI уникализация
+      const uniquifyResponse = await apiRequest('POST', '/api/ai/uniquify-template', {
+        template: autoTemplate.content,
+        preserveDigitBlock: true,
+      });
+      const uniquifyResult = await uniquifyResponse.json();
+      
+      if (!uniquifyResult.success || !uniquifyResult.data?.uniquified) {
+        return { success: false, error: uniquifyResult.message || 'Ошибка AI уникализации' };
+      }
+      
+      // Step 2: Подстановка макросов
+      const message = substituteMacros(uniquifyResult.data.uniquified, booking);
+      
+      // Step 3: Отправка SMS
+      const actionMappings = { "1": "confirm", "2": "transfer", "3": "cancel" };
+      const response = await apiRequest('POST', '/api/sms/send', {
+        phone: clientPhone,
+        message,
+        bookingId: booking.id,
+        companyId: booking.company_id,
+        clientId,
+        clientName,
+        actionMappings,
+        skipUniquify: true,
+      });
+      
+      const result = await response.json();
+      
+      if (result.success) {
+        // Обновляем кеш
+        queryClient.invalidateQueries({ queryKey: ['/api/sms/booking-status'] });
+        return { success: true };
+      } else {
+        return { success: false, error: result.error || 'Ошибка отправки' };
+      }
+    } catch (error: any) {
+      return { success: false, error: error.message || 'Неизвестная ошибка' };
+    }
+  };
+
+  // Запуск автопилота
+  const startAutopilot = () => {
+    // Фильтруем записи с телефонами
+    const queueWithPhones = displayBookings.filter(b => {
+      const phone = b.client?.phone || b.clients?.[0]?.phone;
+      return !!phone;
+    });
+    
+    if (queueWithPhones.length === 0) {
+      toast({
+        title: "Нет записей",
+        description: "Нет записей с телефонами для отправки SMS",
+        variant: "destructive",
+      });
+      return;
+    }
+    
+    setAutopilotQueue(queueWithPhones);
+    setAutopilotCurrentIndex(0);
+    setAutopilotActive(true);
+    setAutopilotStatus('sending');
+    setAutopilotLastResult(null);
+    autopilotAbortRef.current = false;
+    
+    // Начинаем с первой записи
+    processNextAutopilotItem(queueWithPhones, 0);
+  };
+
+  // Остановка автопилота
+  const stopAutopilot = () => {
+    autopilotAbortRef.current = true;
+    if (autopilotTimerRef.current) {
+      clearTimeout(autopilotTimerRef.current);
+      autopilotTimerRef.current = null;
+    }
+    if (autopilotCountdownRef.current) {
+      clearInterval(autopilotCountdownRef.current);
+      autopilotCountdownRef.current = null;
+    }
+    setAutopilotStatus('stopped');
+    setAutopilotActive(false);
+    setAutopilotCountdown(0);
+  };
+
+  // Обработка следующей записи
+  const processNextAutopilotItem = async (queue: BookingRecord[], index: number) => {
+    if (autopilotAbortRef.current || index >= queue.length) {
+      if (index >= queue.length) {
+        setAutopilotStatus('completed');
+        toast({
+          title: "Автопилот завершён",
+          description: `Отправлено ${queue.length} SMS`,
+        });
+      }
+      setAutopilotActive(false);
+      return;
+    }
+    
+    const booking = queue[index];
+    const clientName = booking.client?.name || booking.clients?.[0]?.name || 'Клиент';
+    
+    setAutopilotCurrentIndex(index);
+    setAutopilotStatus('sending');
+    
+    // Отправляем SMS
+    const result = await executeAutopilotSend(booking);
+    
+    setAutopilotLastResult({
+      success: result.success,
+      name: clientName,
+      error: result.error,
+    });
+    
+    // Проверяем не была ли остановка
+    if (autopilotAbortRef.current) return;
+    
+    // Если есть следующий - ждём случайный интервал
+    if (index + 1 < queue.length) {
+      const delay = Math.floor(Math.random() * (120 - 10 + 1)) + 10; // 10-120 секунд
+      setAutopilotStatus('waiting');
+      setAutopilotCountdown(delay);
+      
+      // Таймер обратного отсчёта
+      autopilotCountdownRef.current = setInterval(() => {
+        setAutopilotCountdown(prev => {
+          if (prev <= 1) {
+            if (autopilotCountdownRef.current) {
+              clearInterval(autopilotCountdownRef.current);
+              autopilotCountdownRef.current = null;
+            }
+            return 0;
+          }
+          return prev - 1;
+        });
+      }, 1000);
+      
+      // Таймер следующего действия
+      autopilotTimerRef.current = setTimeout(() => {
+        if (autopilotCountdownRef.current) {
+          clearInterval(autopilotCountdownRef.current);
+          autopilotCountdownRef.current = null;
+        }
+        processNextAutopilotItem(queue, index + 1);
+      }, delay * 1000);
+    } else {
+      // Последний элемент - завершаем
+      setAutopilotStatus('completed');
+      setAutopilotActive(false);
+      toast({
+        title: "Автопилот завершён",
+        description: `Все ${queue.length} SMS отправлены`,
+      });
+    }
+  };
+
+  // Очистка таймеров при размонтировании
+  useEffect(() => {
+    return () => {
+      if (autopilotTimerRef.current) clearTimeout(autopilotTimerRef.current);
+      if (autopilotCountdownRef.current) clearInterval(autopilotCountdownRef.current);
+    };
+  }, []);
+  // ========== КОНЕЦ АВТОПИЛОТА ==========
+
   const [loadProgress, setLoadProgress] = useState<{
     loaded: number;
     total: number;
@@ -1146,10 +1342,101 @@ export default function Confirmations() {
           {showOnlyWithoutSms ? "Без SMS" : "Все записи"}
         </Button>
 
+        <Button
+          onClick={startAutopilot}
+          disabled={autopilotActive || displayBookings.length === 0}
+          variant="default"
+          data-testid="button-autopilot-start"
+        >
+          <Send className="mr-2 h-4 w-4" />
+          Автопилот ({displayBookings.filter(b => b.client?.phone || b.clients?.[0]?.phone).length})
+        </Button>
+
         <Badge variant="secondary" className="text-sm" data-testid="badge-total-records">
           Записей: {displayBookings.length}{showOnlyWithoutSms ? ` (из ${stats.total})` : ''}
         </Badge>
       </div>
+
+      {/* Панель автопилота */}
+      {(autopilotActive || autopilotStatus === 'completed' || autopilotStatus === 'stopped') && (
+        <Card className={cn(
+          "border-2",
+          autopilotStatus === 'sending' && "border-blue-500 bg-blue-50 dark:bg-blue-950/30",
+          autopilotStatus === 'waiting' && "border-yellow-500 bg-yellow-50 dark:bg-yellow-950/30",
+          autopilotStatus === 'completed' && "border-green-500 bg-green-50 dark:bg-green-950/30",
+          autopilotStatus === 'stopped' && "border-red-500 bg-red-50 dark:bg-red-950/30"
+        )} data-testid="card-autopilot">
+          <CardContent className="p-4">
+            <div className="flex items-center justify-between mb-3">
+              <div className="flex items-center gap-3">
+                {autopilotStatus === 'sending' && (
+                  <RefreshCw className="h-5 w-5 animate-spin text-blue-600" />
+                )}
+                {autopilotStatus === 'waiting' && (
+                  <Clock className="h-5 w-5 text-yellow-600" />
+                )}
+                {autopilotStatus === 'completed' && (
+                  <CheckCircle2 className="h-5 w-5 text-green-600" />
+                )}
+                {autopilotStatus === 'stopped' && (
+                  <XCircle className="h-5 w-5 text-red-600" />
+                )}
+                <div>
+                  <span className="font-semibold">
+                    {autopilotStatus === 'sending' && 'Отправка SMS...'}
+                    {autopilotStatus === 'waiting' && `Ожидание ${autopilotCountdown} сек`}
+                    {autopilotStatus === 'completed' && 'Автопилот завершён'}
+                    {autopilotStatus === 'stopped' && 'Автопилот остановлен'}
+                  </span>
+                  <span className="text-sm text-muted-foreground ml-2">
+                    {autopilotCurrentIndex + 1} из {autopilotQueue.length}
+                  </span>
+                </div>
+              </div>
+              
+              {autopilotActive && (
+                <Button
+                  variant="destructive"
+                  size="sm"
+                  onClick={stopAutopilot}
+                  data-testid="button-autopilot-stop"
+                >
+                  <Ban className="mr-2 h-4 w-4" />
+                  Остановить
+                </Button>
+              )}
+              
+              {!autopilotActive && (autopilotStatus === 'completed' || autopilotStatus === 'stopped') && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setAutopilotStatus('idle')}
+                  data-testid="button-autopilot-close"
+                >
+                  <X className="h-4 w-4" />
+                </Button>
+              )}
+            </div>
+            
+            <Progress 
+              value={(autopilotCurrentIndex + 1) / autopilotQueue.length * 100} 
+              className="h-2 mb-3"
+            />
+            
+            {autopilotLastResult && (
+              <div className={cn(
+                "text-sm p-2 rounded",
+                autopilotLastResult.success ? "bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-400" : "bg-red-100 dark:bg-red-900/30 text-red-700 dark:text-red-400"
+              )}>
+                {autopilotLastResult.success 
+                  ? `SMS отправлена: ${autopilotLastResult.name}`
+                  : `Ошибка для ${autopilotLastResult.name}: ${autopilotLastResult.error}`
+                }
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      )}
 
       {loadProgress && (
         <Card className="border-primary/20 bg-primary/5" data-testid="card-load-progress">
