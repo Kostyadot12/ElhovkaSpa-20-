@@ -1,34 +1,39 @@
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useSearch, useLocation } from "wouter";
-import { MessageSquare, Webhook, Send, ArrowUpRight, ArrowDownLeft, Percent, MessageCircle, Phone, Copy, Check, RefreshCw, Loader2, ExternalLink, Wifi, WifiOff, Download, User } from "lucide-react";
+import {
+  MainContainer,
+  ChatContainer,
+  MessageList,
+  Message,
+  MessageInput,
+  Sidebar,
+  Search,
+  ConversationList,
+  Conversation,
+  Avatar,
+  ConversationHeader,
+  MessageSeparator,
+} from "@chatscope/chat-ui-kit-react";
+import "@chatscope/chat-ui-kit-styles/dist/default/styles.min.css";
+import { Webhook, Copy, Check, RefreshCw, Download, Wifi, WifiOff, ExternalLink, User, Loader2, ArrowUpRight, ArrowDownLeft, Percent, MessageCircle, Settings2 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { ScrollArea } from "@/components/ui/scroll-area";
-import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { cn } from "@/lib/utils";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { SmsMessage, BookingRecord } from "@shared/schema";
 import { BookingDetailDialog } from "@/components/booking-detail-dialog";
 
-interface ClientInfo {
-  id: number;
-  name: string;
+interface SmsChat {
   phone: string;
-}
-
-interface SmsConversation {
-  phone: string;
-  clientName?: string;
-  clientId?: number;
+  clientName: string | null;
   lastMessage: string;
-  lastMessageTime: Date;
-  messages: SmsMessage[];
+  lastMessageAt: string;
+  unreadCount: number;
 }
 
 function formatTime(date: Date): string {
@@ -48,104 +53,121 @@ function formatDate(date: Date): string {
   }
 }
 
+function formatMessageDate(date: Date): string {
+  const now = new Date();
+  const diffDays = Math.floor((now.getTime() - date.getTime()) / (1000 * 60 * 60 * 24));
+  
+  if (diffDays === 0) {
+    return 'Сегодня';
+  } else if (diffDays === 1) {
+    return 'Вчера';
+  } else {
+    return date.toLocaleDateString('ru-RU', { weekday: 'long', day: 'numeric', month: 'long' });
+  }
+}
+
 function getInitials(name: string): string {
   return name.split(' ').map(n => n[0]).join('').toUpperCase().slice(0, 2);
+}
+
+function getAvatarColor(phone: string): string {
+  const colors = [
+    '#FF6B6B', '#4ECDC4', '#45B7D1', '#96CEB4', '#FFEAA7',
+    '#DDA0DD', '#98D8C8', '#F7DC6F', '#BB8FCE', '#85C1E9'
+  ];
+  const hash = phone.split('').reduce((acc, char) => acc + char.charCodeAt(0), 0);
+  return colors[hash % colors.length];
 }
 
 export default function SmsMonitoring() {
   const searchString = useSearch();
   const [, navigate] = useLocation();
   const [selectedPhone, setSelectedPhone] = useState<string | null>(null);
-  const [messageInput, setMessageInput] = useState('');
+  const [searchQuery, setSearchQuery] = useState('');
   const [copied, setCopied] = useState(false);
   const [bookingDialogOpen, setBookingDialogOpen] = useState(false);
   const [selectedBooking, setSelectedBooking] = useState<BookingRecord | null>(null);
   const [loadingBookings, setLoadingBookings] = useState(false);
   const [initialPhoneHandled, setInitialPhoneHandled] = useState(false);
+  const [sidebarVisible, setSidebarVisible] = useState(true);
+  const messageListRef = useRef<HTMLDivElement>(null);
   const { toast } = useToast();
 
   const webhookUrl = `${window.location.origin}/api/sms/webhook`;
 
-  // Fetch TextBee connection status
   const { data: statusResponse } = useQuery<{ 
     success: boolean; 
     data: { connected: boolean; testMode: boolean; deviceId?: string; message: string } 
   }>({
     queryKey: ['/api/sms/status'],
-    refetchInterval: 30000, // Check every 30 seconds
+    refetchInterval: 30000,
   });
 
   const connectionStatus = statusResponse?.data || { connected: false, testMode: true, message: 'Checking...' };
 
-  // Fetch SMS messages from API
-  const { data: messagesResponse, isLoading: messagesLoading } = useQuery<{ success: boolean; data: SmsMessage[] }>({
-    queryKey: ['/api/sms/messages'],
-    refetchInterval: 5000, // Poll every 5 seconds for real-time updates
+  const { data: chatsResponse, isLoading: chatsLoading } = useQuery<{ success: boolean; data: SmsChat[] }>({
+    queryKey: ['/api/sms/chats'],
+    refetchInterval: 5000,
   });
 
-  const messages = messagesResponse?.data || [];
+  const chats = chatsResponse?.data || [];
 
-  // Group messages by phone into conversations
-  const conversations = useMemo(() => {
-    const byPhone: Record<string, SmsMessage[]> = {};
-    
-    messages.forEach(msg => {
-      if (!byPhone[msg.phone]) {
-        byPhone[msg.phone] = [];
-      }
-      byPhone[msg.phone].push(msg);
-    });
-    
-    return Object.entries(byPhone).map(([phone, msgs]) => {
-      const sortedMsgs = [...msgs].sort((a, b) => 
-        new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()
-      );
-      const lastMsg = sortedMsgs[sortedMsgs.length - 1];
-      
-      return {
-        phone,
-        clientName: lastMsg?.clientName || undefined,
-        clientId: lastMsg?.clientId || undefined,
-        lastMessage: lastMsg?.message || '',
-        lastMessageTime: new Date(lastMsg?.createdAt || Date.now()),
-        messages: sortedMsgs,
-      } as SmsConversation;
-    }).sort((a, b) => b.lastMessageTime.getTime() - a.lastMessageTime.getTime());
-  }, [messages]);
+  const { data: messagesResponse, isLoading: messagesLoading } = useQuery<{ success: boolean; data: SmsMessage[] }>({
+    queryKey: ['/api/sms/messages', selectedPhone],
+    enabled: !!selectedPhone,
+    refetchInterval: 3000,
+  });
 
-  const selectedConversation = selectedPhone 
-    ? conversations.find(c => c.phone === selectedPhone) 
-    : null;
+  const allMessages = messagesResponse?.data || [];
 
-  // Handle phone from URL parameter (for navigation from confirmations page)
+  const conversationMessages = useMemo(() => {
+    if (!selectedPhone) return [];
+    return allMessages
+      .filter(msg => msg.phone === selectedPhone)
+      .sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
+  }, [allMessages, selectedPhone]);
+
+  const filteredChats = useMemo(() => {
+    if (!searchQuery.trim()) return chats;
+    const query = searchQuery.toLowerCase();
+    return chats.filter(chat => 
+      chat.phone.includes(query) || 
+      (chat.clientName && chat.clientName.toLowerCase().includes(query))
+    );
+  }, [chats, searchQuery]);
+
+  const selectedChat = selectedPhone ? chats.find(c => c.phone === selectedPhone) : null;
+
   useEffect(() => {
     if (initialPhoneHandled) return;
     
     const params = new URLSearchParams(searchString);
     const phoneParam = params.get('phone');
     
-    if (phoneParam && conversations.length > 0) {
-      // Find conversation with this phone (normalize for comparison)
+    if (phoneParam && chats.length > 0) {
       const normalizedParam = phoneParam.replace(/\D/g, '').slice(-10);
-      const matchingConversation = conversations.find(c => {
+      const matchingChat = chats.find(c => {
         const normalizedConvPhone = c.phone.replace(/\D/g, '').slice(-10);
         return normalizedConvPhone === normalizedParam;
       });
       
-      if (matchingConversation) {
-        setSelectedPhone(matchingConversation.phone);
+      if (matchingChat) {
+        setSelectedPhone(matchingChat.phone);
       } else {
-        // If no conversation exists, still set the phone so we can start a new chat
         setSelectedPhone(phoneParam);
       }
       
-      // Clear the URL parameter after handling
       navigate('/sms-monitoring', { replace: true });
       setInitialPhoneHandled(true);
     }
-  }, [searchString, conversations, initialPhoneHandled, navigate]);
+  }, [searchString, chats, initialPhoneHandled, navigate]);
 
-  // Send SMS mutation
+  useEffect(() => {
+    if (messageListRef.current) {
+      messageListRef.current.scrollTop = messageListRef.current.scrollHeight;
+    }
+  }, [conversationMessages]);
+
   const sendSmsMutation = useMutation({
     mutationFn: async (data: { phone: string; message: string; clientName?: string }) => {
       const response = await apiRequest('POST', '/api/sms/send', data);
@@ -156,15 +178,14 @@ export default function SmsMonitoring() {
         title: "SMS отправлена", 
         description: data.testMode ? "Тестовый режим - сообщение сохранено" : "Сообщение отправлено успешно" 
       });
-      setMessageInput('');
       queryClient.invalidateQueries({ queryKey: ['/api/sms/messages'] });
+      queryClient.invalidateQueries({ queryKey: ['/api/sms/chats'] });
     },
     onError: (error: any) => {
       toast({ title: "Ошибка отправки", description: error.message, variant: "destructive" });
     },
   });
 
-  // Sync received SMS mutation
   const syncSmsMutation = useMutation({
     mutationFn: async () => {
       const response = await apiRequest('POST', '/api/sms/sync-received');
@@ -176,18 +197,19 @@ export default function SmsMonitoring() {
         description: data.message || `Добавлено ${data.data?.new || 0} новых сообщений` 
       });
       queryClient.invalidateQueries({ queryKey: ['/api/sms/messages'] });
+      queryClient.invalidateQueries({ queryKey: ['/api/sms/chats'] });
     },
     onError: (error: any) => {
       toast({ title: "Ошибка синхронизации", description: error.message, variant: "destructive" });
     },
   });
 
-  const handleSendMessage = () => {
-    if (!selectedPhone || !messageInput.trim()) return;
+  const handleSendMessage = (text: string) => {
+    if (!selectedPhone || !text.trim()) return;
     sendSmsMutation.mutate({ 
       phone: selectedPhone, 
-      message: messageInput.trim(),
-      clientName: selectedConversation?.clientName,
+      message: text.trim(),
+      clientName: selectedChat?.clientName || undefined,
     });
   };
 
@@ -197,11 +219,11 @@ export default function SmsMonitoring() {
     setTimeout(() => setCopied(false), 2000);
   };
 
-  // Handle clicking on client header to view their booking
-  const handleClientClick = async (phone: string) => {
+  const handleClientClick = async () => {
+    if (!selectedPhone) return;
     setLoadingBookings(true);
     try {
-      const response = await fetch(`/api/bookings/by-phone/${encodeURIComponent(phone)}?limit=1`);
+      const response = await fetch(`/api/bookings/by-phone/${encodeURIComponent(selectedPhone)}?limit=1`);
       const result = await response.json();
       
       if (result.success && result.data && result.data.length > 0) {
@@ -225,24 +247,43 @@ export default function SmsMonitoring() {
     }
   };
 
-  // Calculate stats
   const today = new Date();
   today.setHours(0, 0, 0, 0);
   
-  const stats = {
-    sentToday: messages.filter(m => m.direction === 'outgoing' && new Date(m.createdAt) >= today).length,
-    receivedToday: messages.filter(m => m.direction === 'incoming' && new Date(m.createdAt) >= today).length,
-    deliveryRate: messages.length > 0 ? Math.round((messages.filter(m => m.status === 'delivered' || m.status === 'sent').length / messages.length) * 100) : 0,
-    totalMessages: messages.length,
-  };
+  const stats = useMemo(() => {
+    const allMsgs = allMessages;
+    return {
+      sentToday: allMsgs.filter(m => m.direction === 'outgoing' && new Date(m.createdAt) >= today).length,
+      receivedToday: allMsgs.filter(m => m.direction === 'incoming' && new Date(m.createdAt) >= today).length,
+      deliveryRate: allMsgs.length > 0 ? Math.round((allMsgs.filter(m => m.status === 'delivered' || m.status === 'sent').length / allMsgs.length) * 100) : 0,
+      totalChats: chats.length,
+    };
+  }, [allMessages, chats, today]);
+
+  const groupedMessages = useMemo(() => {
+    const groups: { date: string; messages: SmsMessage[] }[] = [];
+    let currentDate = '';
+    
+    conversationMessages.forEach(msg => {
+      const msgDate = new Date(msg.createdAt).toDateString();
+      if (msgDate !== currentDate) {
+        currentDate = msgDate;
+        groups.push({ date: msgDate, messages: [msg] });
+      } else {
+        groups[groups.length - 1].messages.push(msg);
+      }
+    });
+    
+    return groups;
+  }, [conversationMessages]);
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-6">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h1 className="text-3xl font-semibold mb-2">Мониторинг SMS</h1>
+          <h1 className="text-3xl font-semibold mb-2">Чаты SMS</h1>
           <p className="text-muted-foreground">
-            Отправка и получение SMS сообщений через TextBee
+            Переписка с клиентами через TextBee
           </p>
         </div>
         <div className="flex items-center gap-3">
@@ -317,11 +358,11 @@ export default function SmsMonitoring() {
 
         <Card data-testid="card-stat-total">
           <CardHeader className="flex flex-row items-center justify-between gap-2 space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Всего сообщений</CardTitle>
+            <CardTitle className="text-sm font-medium">Всего чатов</CardTitle>
             <MessageCircle className="h-4 w-4 text-muted-foreground" />
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold">{stats.totalMessages}</div>
+            <div className="text-2xl font-bold">{stats.totalChats}</div>
           </CardContent>
         </Card>
       </div>
@@ -329,7 +370,7 @@ export default function SmsMonitoring() {
       <Tabs defaultValue="chats" className="space-y-4">
         <TabsList data-testid="tabs-sms">
           <TabsTrigger value="chats" data-testid="tab-chats">
-            <MessageSquare className="h-4 w-4 mr-2" />
+            <MessageCircle className="h-4 w-4 mr-2" />
             Чаты
           </TabsTrigger>
           <TabsTrigger value="webhooks" data-testid="tab-webhooks">
@@ -339,187 +380,151 @@ export default function SmsMonitoring() {
         </TabsList>
 
         <TabsContent value="chats" className="space-y-4">
-          <Card className="overflow-hidden">
-            <div className="flex h-[500px]">
-              <div className="w-80 border-r flex flex-col">
-                <div className="p-4 border-b">
-                  <div className="relative">
-                    <Input 
-                      placeholder="Поиск..." 
-                      className="pr-10"
-                      data-testid="input-search-chats"
-                    />
-                  </div>
-                </div>
-                <ScrollArea className="flex-1">
-                  {conversations.length === 0 ? (
-                    <div className="p-8 text-center text-muted-foreground">
-                      <MessageSquare className="h-8 w-8 mx-auto mb-2 opacity-50" />
-                      <p className="text-sm">Нет сообщений</p>
-                    </div>
-                  ) : (
-                    conversations.map((conv) => (
-                      <div
-                        key={conv.phone}
-                        className={cn(
-                          "flex items-center gap-3 p-4 cursor-pointer hover-elevate transition-colors border-l-2",
-                          selectedPhone === conv.phone 
-                            ? "bg-muted border-l-primary" 
-                            : "border-l-transparent"
-                        )}
-                        onClick={() => setSelectedPhone(conv.phone)}
-                        data-testid={`conversation-${conv.phone}`}
+          <Card className="overflow-hidden p-0">
+            <div 
+              style={{ 
+                height: '600px',
+                position: 'relative'
+              }}
+              className="chatscope-container"
+            >
+              <MainContainer responsive>
+                <Sidebar 
+                  position="left" 
+                  scrollable={false}
+                >
+                  <Search 
+                    placeholder="Поиск чатов..." 
+                    value={searchQuery}
+                    onChange={(v) => setSearchQuery(v)}
+                    onClearClick={() => setSearchQuery('')}
+                    data-testid="input-search-chats"
+                  />
+                  <ConversationList loading={chatsLoading}>
+                    {filteredChats.map((chat) => (
+                      <Conversation
+                        key={chat.phone}
+                        name={chat.clientName || chat.phone}
+                        info={chat.lastMessage}
+                        lastActivityTime={formatDate(new Date(chat.lastMessageAt))}
+                        unreadCnt={chat.unreadCount}
+                        active={selectedPhone === chat.phone}
+                        onClick={() => setSelectedPhone(chat.phone)}
+                        data-testid={`conversation-${chat.phone}`}
                       >
-                        <Avatar className="h-10 w-10">
-                          <AvatarFallback className="bg-primary/10 text-primary">
-                            {conv.clientName ? getInitials(conv.clientName) : <Phone className="h-4 w-4" />}
-                          </AvatarFallback>
-                        </Avatar>
-                        <div className="flex-1 min-w-0">
-                          <div className="flex items-center justify-between gap-2">
-                            <div className="min-w-0">
-                              {conv.clientName ? (
-                                <span className="font-medium text-sm truncate block" data-testid={`client-name-${conv.phone}`}>
-                                  {conv.clientName}
-                                </span>
-                              ) : (
-                                <span className="font-medium text-sm truncate block">{conv.phone}</span>
-                              )}
-                            </div>
-                            <span className="text-xs text-muted-foreground shrink-0">
-                              {formatDate(conv.lastMessageTime)}
-                            </span>
-                          </div>
-                          {conv.clientName && (
-                            <p className="text-xs text-muted-foreground font-mono truncate">
-                              {conv.phone}
-                            </p>
-                          )}
-                          <p className="text-sm text-muted-foreground truncate">
-                            {conv.lastMessage}
-                          </p>
-                        </div>
+                        <Avatar 
+                          name={chat.clientName || chat.phone}
+                          src=""
+                          style={{ 
+                            backgroundColor: getAvatarColor(chat.phone),
+                            color: 'white'
+                          }}
+                        />
+                      </Conversation>
+                    ))}
+                    {filteredChats.length === 0 && !chatsLoading && (
+                      <div className="p-8 text-center text-muted-foreground">
+                        <MessageCircle className="h-8 w-8 mx-auto mb-2 opacity-50" />
+                        <p className="text-sm">
+                          {searchQuery ? 'Ничего не найдено' : 'Нет чатов'}
+                        </p>
                       </div>
-                    ))
-                  )}
-                </ScrollArea>
-              </div>
+                    )}
+                  </ConversationList>
+                </Sidebar>
 
-              <div className="flex-1 flex flex-col">
-                {selectedConversation ? (
-                  <>
-                    <div 
-                      className="p-4 border-b flex items-center gap-3 cursor-pointer hover-elevate transition-colors"
-                      onClick={() => handleClientClick(selectedConversation.phone)}
-                      data-testid="client-header-clickable"
-                    >
-                      <Avatar className="h-10 w-10">
-                        <AvatarFallback className="bg-primary/10 text-primary">
+                {selectedPhone && selectedChat ? (
+                  <ChatContainer>
+                    <ConversationHeader>
+                      <ConversationHeader.Back onClick={() => setSelectedPhone(null)} />
+                      <Avatar 
+                        name={selectedChat.clientName || selectedPhone}
+                        src=""
+                        style={{ 
+                          backgroundColor: getAvatarColor(selectedPhone),
+                          color: 'white'
+                        }}
+                      />
+                      <ConversationHeader.Content 
+                        userName={selectedChat.clientName || selectedPhone}
+                        info={selectedChat.clientName ? selectedPhone : `${conversationMessages.length} сообщений`}
+                      />
+                      <ConversationHeader.Actions>
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          onClick={handleClientClick}
+                          disabled={loadingBookings}
+                          data-testid="button-view-booking"
+                        >
                           {loadingBookings ? (
                             <Loader2 className="h-4 w-4 animate-spin" />
-                          ) : selectedConversation.clientName 
-                            ? getInitials(selectedConversation.clientName) 
-                            : <Phone className="h-4 w-4" />}
-                        </AvatarFallback>
-                      </Avatar>
-                      <div className="flex-1">
-                        {selectedConversation.clientName ? (
-                          <>
-                            <h3 className="font-semibold flex items-center gap-2" data-testid="selected-client-name">
-                              {selectedConversation.clientName}
-                              <ExternalLink className="h-3 w-3 text-muted-foreground" />
-                            </h3>
-                            <p className="text-xs text-muted-foreground font-mono">
-                              {selectedConversation.phone}
-                            </p>
-                          </>
-                        ) : (
-                          <>
-                            <h3 className="font-semibold flex items-center gap-2">
-                              {selectedConversation.phone}
-                              <ExternalLink className="h-3 w-3 text-muted-foreground" />
-                            </h3>
-                            <p className="text-xs text-muted-foreground">
-                              {selectedConversation.messages.length} сообщений
-                            </p>
-                          </>
-                        )}
-                      </div>
-                      {selectedConversation.clientId && (
-                        <Badge variant="secondary" className="shrink-0">
-                          <User className="h-3 w-3 mr-1" />
-                          ID: {selectedConversation.clientId}
-                        </Badge>
-                      )}
-                    </div>
-
-                    <ScrollArea className="flex-1 p-4">
-                      <div className="space-y-4">
-                        {selectedConversation.messages.map((msg) => (
-                          <div
-                            key={msg.id}
-                            className={cn(
-                              "flex",
-                              msg.direction === 'outgoing' ? "justify-end" : "justify-start"
-                            )}
-                          >
-                            <div
-                              className={cn(
-                                "max-w-[70%] rounded-lg px-4 py-2",
-                                msg.direction === 'outgoing'
-                                  ? "bg-primary text-primary-foreground"
-                                  : "bg-muted"
-                              )}
-                            >
-                              <p className="text-sm">{msg.message}</p>
-                              <p className={cn(
-                                "text-xs mt-1",
-                                msg.direction === 'outgoing' 
-                                  ? "text-primary-foreground/70" 
-                                  : "text-muted-foreground"
-                              )}>
-                                {formatTime(new Date(msg.createdAt))}
-                              </p>
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    </ScrollArea>
-
-                    <div className="p-4 border-t">
-                      <div className="flex gap-2">
-                        <Input
-                          placeholder="Введите сообщение..."
-                          value={messageInput}
-                          onChange={(e) => setMessageInput(e.target.value)}
-                          onKeyDown={(e) => e.key === 'Enter' && handleSendMessage()}
-                          className="flex-1"
-                          data-testid="input-message"
-                        />
-                        <Button 
-                          size="icon" 
-                          onClick={handleSendMessage}
-                          disabled={sendSmsMutation.isPending || !messageInput.trim()}
-                          data-testid="button-send-message"
-                        >
-                          {sendSmsMutation.isPending ? (
-                            <RefreshCw className="h-4 w-4 animate-spin" />
                           ) : (
-                            <Send className="h-4 w-4" />
+                            <ExternalLink className="h-4 w-4" />
                           )}
                         </Button>
+                      </ConversationHeader.Actions>
+                    </ConversationHeader>
+                    
+                    <MessageList 
+                      loading={messagesLoading}
+                      loadingMore={false}
+                      typingIndicator={sendSmsMutation.isPending ? <div>Отправка...</div> : null}
+                    >
+                      {groupedMessages.map((group, groupIndex) => (
+                        <div key={group.date}>
+                          <MessageSeparator content={formatMessageDate(new Date(group.date))} />
+                          {group.messages.map((msg) => (
+                            <Message
+                              key={msg.id}
+                              model={{
+                                message: msg.message,
+                                sentTime: formatTime(new Date(msg.createdAt)),
+                                sender: msg.direction === 'outgoing' ? 'Вы' : (selectedChat.clientName || selectedPhone),
+                                direction: msg.direction === 'outgoing' ? 'outgoing' : 'incoming',
+                                position: 'single',
+                              }}
+                            >
+                              {msg.direction === 'incoming' && (
+                                <Avatar 
+                                  name={selectedChat.clientName || selectedPhone}
+                                  src=""
+                                  style={{ 
+                                    backgroundColor: getAvatarColor(selectedPhone),
+                                    color: 'white'
+                                  }}
+                                />
+                              )}
+                              <Message.Footer 
+                                sentTime={formatTime(new Date(msg.createdAt))}
+                                sender={msg.status === 'delivered' ? '✓✓' : msg.status === 'sent' ? '✓' : ''}
+                              />
+                            </Message>
+                          ))}
+                        </div>
+                      ))}
+                    </MessageList>
+                    
+                    <MessageInput 
+                      placeholder="Введите сообщение..."
+                      onSend={handleSendMessage}
+                      disabled={sendSmsMutation.isPending}
+                      attachButton={false}
+                      data-testid="input-message"
+                    />
+                  </ChatContainer>
+                ) : (
+                  <ChatContainer>
+                    <div className="flex-1 flex items-center justify-center text-muted-foreground h-full">
+                      <div className="text-center">
+                        <MessageCircle className="h-16 w-16 mx-auto mb-4 opacity-30" />
+                        <h3 className="text-lg font-medium mb-2">Выберите чат</h3>
+                        <p className="text-sm">Выберите чат из списка слева для просмотра сообщений</p>
                       </div>
                     </div>
-                  </>
-                ) : (
-                  <div className="flex-1 flex items-center justify-center text-muted-foreground">
-                    <div className="text-center">
-                      <MessageSquare className="h-12 w-12 mx-auto mb-4 opacity-50" />
-                      <p>Выберите чат для просмотра сообщений</p>
-                    </div>
-                  </div>
+                  </ChatContainer>
                 )}
-              </div>
+              </MainContainer>
             </div>
           </Card>
         </TabsContent>
@@ -532,7 +537,7 @@ export default function SmsMonitoring() {
                 Настройка вебхуков
               </CardTitle>
               <CardDescription>
-                Настройте TextBee для отправки уведомлений
+                Настройте TextBee для отправки уведомлений о входящих SMS
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
@@ -554,50 +559,30 @@ export default function SmsMonitoring() {
                     {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
                   </Button>
                 </div>
-                <p className="text-xs text-muted-foreground mt-2">
-                  Добавьте этот URL в настройки вебхуков панели TextBee
-                </p>
               </div>
-            </CardContent>
-          </Card>
+              
+              <div className="space-y-3 text-sm">
+                <h4 className="font-medium">Инструкция по настройке:</h4>
+                <ol className="list-decimal list-inside space-y-2 text-muted-foreground">
+                  <li>Откройте приложение TextBee на Android устройстве</li>
+                  <li>Перейдите в раздел <span className="font-medium">Settings → Webhooks</span></li>
+                  <li>Нажмите <span className="font-medium">Add Webhook</span></li>
+                  <li>Вставьте URL вебхука выше</li>
+                  <li>Выберите событие <span className="font-medium">sms:received</span></li>
+                  <li>Сохраните настройки</li>
+                </ol>
+              </div>
 
-          <Card>
-            <CardHeader>
-              <CardTitle>Последние события</CardTitle>
-              <CardDescription>
-                Входящие сообщения от клиентов
-              </CardDescription>
-            </CardHeader>
-            <CardContent>
-              <div className="space-y-3">
-                {messages.filter(m => m.direction === 'incoming').length === 0 ? (
-                  <p className="text-muted-foreground text-center py-8">
-                    Нет входящих сообщений
-                  </p>
-                ) : (
-                  messages.filter(m => m.direction === 'incoming').slice(0, 10).map((msg) => (
-                    <div 
-                      key={msg.id} 
-                      className="flex items-start justify-between gap-4 p-3 rounded-lg bg-muted/50"
-                      data-testid={`webhook-event-${msg.id}`}
-                    >
-                      <div className="flex items-start gap-3">
-                        <Badge variant="secondary" className="shrink-0">
-                          SMS
-                        </Badge>
-                        <div>
-                          <p className="text-sm font-medium">{msg.clientName || msg.phone}</p>
-                          <p className="text-sm text-muted-foreground">
-                            {msg.message}
-                          </p>
-                        </div>
-                      </div>
-                      <span className="text-xs text-muted-foreground shrink-0">
-                        {formatDate(new Date(msg.createdAt))}
-                      </span>
-                    </div>
-                  ))
-                )}
+              <div className="bg-muted/50 rounded-lg p-4">
+                <h4 className="font-medium mb-2 text-sm">Формат входящих данных:</h4>
+                <pre className="text-xs bg-background p-3 rounded border overflow-x-auto">
+{`{
+  "webhookEvent": "sms:received",
+  "sender": "+79001234567",
+  "message": "Текст сообщения",
+  "messageId": "unique-id"
+}`}
+                </pre>
               </div>
             </CardContent>
           </Card>
@@ -609,6 +594,154 @@ export default function SmsMonitoring() {
         open={bookingDialogOpen}
         onOpenChange={setBookingDialogOpen}
       />
+
+      <style>{`
+        .chatscope-container .cs-main-container {
+          border: none !important;
+          border-radius: 0.5rem;
+          overflow: hidden;
+        }
+        
+        .chatscope-container .cs-sidebar {
+          background: hsl(var(--card)) !important;
+          border-right: 1px solid hsl(var(--border)) !important;
+          min-width: 280px !important;
+          max-width: 320px !important;
+        }
+        
+        .chatscope-container .cs-chat-container {
+          background: hsl(var(--background)) !important;
+        }
+        
+        .chatscope-container .cs-conversation-header {
+          background: hsl(var(--card)) !important;
+          border-bottom: 1px solid hsl(var(--border)) !important;
+        }
+        
+        .chatscope-container .cs-conversation-header__content {
+          color: hsl(var(--foreground)) !important;
+        }
+        
+        .chatscope-container .cs-conversation-header__user-name {
+          color: hsl(var(--foreground)) !important;
+        }
+        
+        .chatscope-container .cs-conversation-header__info {
+          color: hsl(var(--muted-foreground)) !important;
+        }
+        
+        .chatscope-container .cs-message-list {
+          background: hsl(var(--background)) !important;
+        }
+        
+        .chatscope-container .cs-message__content {
+          background: hsl(var(--muted)) !important;
+          color: hsl(var(--foreground)) !important;
+          border-radius: 0.75rem !important;
+        }
+        
+        .chatscope-container .cs-message--outgoing .cs-message__content {
+          background: hsl(var(--primary)) !important;
+          color: hsl(var(--primary-foreground)) !important;
+        }
+        
+        .chatscope-container .cs-message-input {
+          background: hsl(var(--card)) !important;
+          border-top: 1px solid hsl(var(--border)) !important;
+        }
+        
+        .chatscope-container .cs-message-input__content-editor-wrapper {
+          background: hsl(var(--background)) !important;
+          border: 1px solid hsl(var(--border)) !important;
+          border-radius: 0.5rem !important;
+        }
+        
+        .chatscope-container .cs-message-input__content-editor {
+          background: transparent !important;
+          color: hsl(var(--foreground)) !important;
+        }
+        
+        .chatscope-container .cs-search {
+          background: hsl(var(--card)) !important;
+          border-bottom: 1px solid hsl(var(--border)) !important;
+          padding: 0.75rem !important;
+        }
+        
+        .chatscope-container .cs-search__input {
+          background: hsl(var(--background)) !important;
+          border: 1px solid hsl(var(--border)) !important;
+          border-radius: 0.5rem !important;
+          color: hsl(var(--foreground)) !important;
+        }
+        
+        .chatscope-container .cs-conversation-list {
+          background: hsl(var(--card)) !important;
+        }
+        
+        .chatscope-container .cs-conversation {
+          background: transparent !important;
+          border-bottom: 1px solid hsl(var(--border)/0.5) !important;
+        }
+        
+        .chatscope-container .cs-conversation:hover {
+          background: hsl(var(--accent)) !important;
+        }
+        
+        .chatscope-container .cs-conversation--active {
+          background: hsl(var(--accent)) !important;
+        }
+        
+        .chatscope-container .cs-conversation__name {
+          color: hsl(var(--foreground)) !important;
+        }
+        
+        .chatscope-container .cs-conversation__info {
+          color: hsl(var(--muted-foreground)) !important;
+        }
+        
+        .chatscope-container .cs-conversation__last-activity-time {
+          color: hsl(var(--muted-foreground)) !important;
+        }
+        
+        .chatscope-container .cs-message-separator {
+          color: hsl(var(--muted-foreground)) !important;
+        }
+        
+        .chatscope-container .cs-message-separator::before,
+        .chatscope-container .cs-message-separator::after {
+          background: hsl(var(--border)) !important;
+        }
+        
+        .chatscope-container .cs-message__footer {
+          color: hsl(var(--muted-foreground)) !important;
+        }
+        
+        .chatscope-container .cs-message--outgoing .cs-message__footer {
+          color: hsl(var(--primary-foreground)/0.7) !important;
+        }
+        
+        .chatscope-container .cs-button--send {
+          background: hsl(var(--primary)) !important;
+          color: hsl(var(--primary-foreground)) !important;
+        }
+        
+        .chatscope-container .cs-button--send:hover {
+          background: hsl(var(--primary)/0.9) !important;
+        }
+        
+        .chatscope-container .cs-avatar {
+          font-size: 0.75rem !important;
+          font-weight: 600 !important;
+        }
+        
+        .chatscope-container .cs-loader {
+          color: hsl(var(--primary)) !important;
+        }
+        
+        .dark .chatscope-container .cs-message-input__content-editor-wrapper {
+          background: hsl(var(--muted)) !important;
+        }
+      `}</style>
     </div>
   );
 }
