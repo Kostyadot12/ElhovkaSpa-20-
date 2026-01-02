@@ -2719,6 +2719,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return res.status(400).json({ success: false, message: "Template is required" });
       }
       
+      // Удаляем медицинские коды типа "А14.01.013" перед AI обработкой
+      // Паттерн: буква(ы) + цифры с точками (например: А14.01.013, B01.057.001)
+      const cleanedTemplate = template.replace(/[А-ЯA-Z]\d{1,2}(?:\.\d{1,3}){1,3}/gi, '').replace(/\s{2,}/g, ' ').trim();
+      console.log('[AI Template Uniquify] Removed medical codes, original length:', template.length, 'cleaned:', cleanedTemplate.length);
+      
       const settings = await storage.getAiSettings();
       if (!settings?.apiKeyEncrypted || !settings.isEnabled) {
         // AI выключен - возвращаем ОШИБКУ, не разрешаем отправку без уникализации
@@ -2791,7 +2796,7 @@ ${preserveDigitBlock ? `2. СОХРАНИ БЛОК С ЦИФРАМИ ДОСЛО�
                 model: settings.model,
                 messages: [
                   { role: 'system', content: templateSystemPrompt },
-                  { role: 'user', content: template }
+                  { role: 'user', content: cleanedTemplate }
                 ],
                 temperature: settings.temperature || 0.7,
                 max_tokens: 500,
