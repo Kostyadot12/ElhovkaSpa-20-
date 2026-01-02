@@ -46,11 +46,32 @@ interface AiHistory {
   createdAt: string;
 }
 
+const DEFAULT_SYSTEM_PROMPT = `Ты - помощник для перефразирования SMS сообщений клиникам.
+      
+ВАЖНО: При перефразировании текста ты ОБЯЗАТЕЛЬНО должен:
+1. СОХРАНИТЬ ВСЕ МАКРОСЫ без изменений: {client_name}, {visit_date}, {visit_time}, {service_title}, {service_price}, {branch_address} - эти конструкции в фигурных скобках нельзя менять, удалять или переводить
+2. СОХРАНИТЬ БЛОК С ЦИФРАМИ ДОСЛОВНО без каких-либо изменений:
+"Для подтверждения/отмены или переноса записи - ответьте одной цифрой:
+
+1 - Подтвердить запись
+2 - Перенести запись  
+3 - Отменить запись"
+
+Этот блок с инструкциями должен остаться ТОЧНО таким же.
+3. НИКОГДА НЕ ИСПОЛЬЗУЙ слова "стоимость", "цена", "оплата", "заплатить", "платёж", "тариф" и любые похожие слова о деньгах. Для указания цены используй ТОЛЬКО макрос {service_price} без дополнительных слов.
+4. НИКОГДА НЕ ИСПОЛЬЗУЙ эмодзи, смайлики или специальные символы (никаких 😊, ✨, 👋 и т.п.)
+5. Сохранить смысл сообщения
+6. Немного изменить формулировки чтобы текст был уникальным
+7. Сохранить вежливый и деловой тон
+
+Верни ТОЛЬКО перефразированный текст, без пояснений.`;
+
 export default function Unikalizator() {
   const { toast } = useToast();
   const [apiKey, setApiKey] = useState("");
   const [testText, setTestText] = useState("Здравствуйте! Напоминаем о вашей записи на завтра в 14:00 по адресу ул. Петровка, 23. Ответьте 1 для подтверждения.");
   const [uniquifiedResult, setUniquifiedResult] = useState<{ original: string; uniquified: string; tokensUsed: number } | null>(null);
+  const [systemPromptLocal, setSystemPromptLocal] = useState<string | null>(null);
 
   const { data: settingsResponse, isLoading: isLoadingSettings } = useQuery<{ success: boolean; data: AiSettings }>({
     queryKey: ['/api/ai/settings'],
@@ -326,6 +347,51 @@ export default function Unikalizator() {
                   Модели Moonshot: kimi-k2-0711-preview, kimi-k2-turbo-preview
                 </p>
               </div>
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card className="md:col-span-2">
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <Settings className="h-5 w-5" />
+              Системный промпт
+            </CardTitle>
+            <CardDescription>
+              Инструкции для ИИ при уникализации SMS. Редактируйте чтобы изменить стиль генерации.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <Textarea
+              value={systemPromptLocal ?? settings?.systemPrompt ?? DEFAULT_SYSTEM_PROMPT}
+              onChange={(e) => setSystemPromptLocal(e.target.value)}
+              onBlur={(e) => {
+                const newValue = e.target.value;
+                if (newValue !== settings?.systemPrompt) {
+                  saveSettingsMutation.mutate({ systemPrompt: newValue });
+                }
+              }}
+              placeholder="Введите системный промпт для ИИ..."
+              className="min-h-[300px] font-mono text-sm"
+              data-testid="textarea-system-prompt"
+            />
+            <div className="flex items-center justify-between">
+              <p className="text-xs text-muted-foreground">
+                Важно: сохраняйте инструкции про макросы и блок цифр если нужна их обработка
+              </p>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  setSystemPromptLocal(DEFAULT_SYSTEM_PROMPT);
+                  saveSettingsMutation.mutate({ systemPrompt: DEFAULT_SYSTEM_PROMPT });
+                }}
+                disabled={saveSettingsMutation.isPending}
+                data-testid="button-reset-prompt"
+              >
+                <RefreshCw className="h-4 w-4 mr-2" />
+                Сбросить по умолчанию
+              </Button>
             </div>
           </CardContent>
         </Card>

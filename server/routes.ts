@@ -2739,8 +2739,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
         });
       }
       
-      // Специальный системный промпт для шаблонов
-      const templateSystemPrompt = `Ты - помощник для перефразирования SMS сообщений клиникам.
+      // Системный промпт из настроек (или дефолтный)
+      const defaultPrompt = `Ты - помощник для перефразирования SMS сообщений клиникам.
       
 ВАЖНО: При перефразировании текста ты ОБЯЗАТЕЛЬНО должен:
 1. СОХРАНИТЬ ВСЕ МАКРОСЫ без изменений: {client_name}, {visit_date}, {visit_time}, {service_title}, {service_price}, {branch_address} - эти конструкции в фигурных скобках нельзя менять, удалять или переводить
@@ -2759,6 +2759,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
 7. Сохранить вежливый и деловой тон
 
 Верни ТОЛЬКО перефразированный текст, без пояснений.`;
+      
+      const templateSystemPrompt = settings.systemPrompt || defaultPrompt;
 
       const MAX_RETRIES = 3;
       const RETRY_DELAYS = [0, 3000, 5000]; // Первая попытка сразу, потом 3с, потом 5с
