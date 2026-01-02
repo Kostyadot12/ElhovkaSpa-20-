@@ -117,6 +117,11 @@ export default function Confirmations() {
   const [bulkSmsMessage, setBulkSmsMessage] = useState("");
   const [bulkEnableAutoActions, setBulkEnableAutoActions] = useState(true);
   const [isSendingQuickSms, setIsSendingQuickSms] = useState(false);
+  
+  // Состояния для пре-генерации SMS при открытии диалога
+  const [isGeneratingMessage, setIsGeneratingMessage] = useState(false);
+  const [generationError, setGenerationError] = useState<string | null>(null);
+  
   const { toast } = useToast();
 
   // Состояние для диалога чата с клиентом
@@ -504,11 +509,55 @@ export default function Confirmations() {
     });
   };
 
-  const handleOpenSmsDialog = (booking: BookingRecord, e?: React.MouseEvent) => {
+  const handleOpenSmsDialog = async (booking: BookingRecord, e?: React.MouseEvent) => {
     e?.stopPropagation();
     setSmsBooking(booking);
     setSmsMessage("");
+    setGenerationError(null);
+    setIsGeneratingMessage(true);
     setSmsDialogOpen(true);
+    
+    // Автоматически начинаем генерацию уникализированного сообщения
+    try {
+      // Ищем шаблон "Автоподтверждение"
+      const autoTemplate = templates.find(t => t.name === "Автоподтверждение");
+      if (!autoTemplate) {
+        setGenerationError("Шаблон 'Автоподтверждение' не найден");
+        setIsGeneratingMessage(false);
+        return;
+      }
+      
+      console.log('[SMS Dialog] Starting AI uniquification...');
+      
+      // Step 1: AI уникализация шаблона
+      const uniquifyResponse = await apiRequest('POST', '/api/ai/uniquify-template', {
+        template: autoTemplate.content,
+      });
+      const uniquifyResult = await uniquifyResponse.json();
+      
+      if (!uniquifyResult.success || !uniquifyResult.data?.uniquifiedTemplate) {
+        const errorMsg = uniquifyResult.error || 'Не удалось уникализировать сообщение';
+        console.error('[SMS Dialog] AI uniquification failed:', errorMsg);
+        setGenerationError(errorMsg);
+        setIsGeneratingMessage(false);
+        return;
+      }
+      
+      console.log('[SMS Dialog] AI uniquification successful');
+      
+      // Step 2: Применяем макросы к уникализированному шаблону
+      const uniquifiedTemplate = uniquifyResult.data.uniquifiedTemplate;
+      const finalMessage = substituteMacros(uniquifiedTemplate, booking);
+      
+      setSmsMessage(finalMessage);
+      setIsGeneratingMessage(false);
+      console.log('[SMS Dialog] Message ready for sending');
+      
+    } catch (error: any) {
+      console.error('[SMS Dialog] Error generating message:', error);
+      setGenerationError(error.message || 'Ошибка генерации сообщения');
+      setIsGeneratingMessage(false);
+    }
   };
 
   const handleSendSms = () => {
@@ -1440,16 +1489,52 @@ export default function Confirmations() {
 
               <div className="space-y-2">
                 <label className="text-sm font-medium">Сообщение:</label>
-                <Textarea
-                  value={smsMessage}
-                  onChange={(e) => setSmsMessage(e.target.value)}
-                  placeholder="Введите текст сообщения..."
-                  rows={4}
-                  data-testid="textarea-sms-message"
-                />
-                <p className="text-xs text-muted-foreground">
-                  {smsMessage.length} символов
-                </p>
+                {isGeneratingMessage ? (
+                  <div className="flex items-center justify-center p-8 border rounded-md bg-muted/30">
+                    <div className="flex flex-col items-center gap-3">
+                      <RefreshCw className="h-6 w-6 animate-spin text-primary" />
+                      <span className="text-sm text-muted-foreground">
+                        Генерация уникального сообщения...
+                      </span>
+                    </div>
+                  </div>
+                ) : generationError ? (
+                  <div className="p-4 border border-destructive/50 rounded-md bg-destructive/10">
+                    <div className="flex items-start gap-2">
+                      <XCircle className="h-5 w-5 text-destructive shrink-0 mt-0.5" />
+                      <div className="space-y-2">
+                        <p className="text-sm text-destructive font-medium">
+                          Ошибка генерации
+                        </p>
+                        <p className="text-xs text-muted-foreground">
+                          {generationError}
+                        </p>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => smsBooking && handleOpenSmsDialog(smsBooking)}
+                          data-testid="button-retry-generation"
+                        >
+                          <RefreshCw className="h-3 w-3 mr-1" />
+                          Повторить
+                        </Button>
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <>
+                    <Textarea
+                      value={smsMessage}
+                      onChange={(e) => setSmsMessage(e.target.value)}
+                      placeholder="Введите текст сообщения..."
+                      rows={4}
+                      data-testid="textarea-sms-message"
+                    />
+                    <p className="text-xs text-muted-foreground">
+                      {smsMessage.length} символов
+                    </p>
+                  </>
+                )}
               </div>
 
               <div className="flex items-center justify-between p-3 bg-muted/50 rounded-lg border">
@@ -1481,13 +1566,18 @@ export default function Confirmations() {
             </Button>
             <Button
               onClick={handleSendSms}
-              disabled={!smsMessage.trim() || sendSmsMutation.isPending}
+              disabled={!smsMessage.trim() || sendSmsMutation.isPending || isGeneratingMessage || !!generationError}
               data-testid="button-confirm-send-sms"
             >
               {sendSmsMutation.isPending ? (
                 <>
                   <RefreshCw className="h-4 w-4 mr-2 animate-spin" />
                   Отправка...
+                </>
+              ) : isGeneratingMessage ? (
+                <>
+                  <RefreshCw className="h-4 w-4 mr-2 animate-spin" />
+                  Генерация...
                 </>
               ) : (
                 <>
