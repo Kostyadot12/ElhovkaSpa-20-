@@ -16,11 +16,8 @@ import {
   MessageSeparator,
 } from "@chatscope/chat-ui-kit-react";
 import "@chatscope/chat-ui-kit-styles/dist/default/styles.min.css";
-import { RefreshCw, Download, Wifi, WifiOff, ExternalLink, Loader2, ArrowUpRight, ArrowDownLeft, Percent, MessageCircle, Settings2 } from "lucide-react";
-import { Card } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
+import { ExternalLink, Loader2, MessageCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { cn } from "@/lib/utils";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { SmsMessage, BookingRecord } from "@shared/schema";
@@ -64,10 +61,6 @@ function formatMessageDate(date: Date): string {
   }
 }
 
-function getInitials(name: string): string {
-  return name.split(' ').map(n => n[0]).join('').toUpperCase().slice(0, 2);
-}
-
 function getAvatarColor(phone: string): string {
   const colors = [
     '#FF6B6B', '#4ECDC4', '#45B7D1', '#96CEB4', '#FFEAA7',
@@ -88,30 +81,12 @@ export default function SmsMonitoring() {
   const [initialPhoneHandled, setInitialPhoneHandled] = useState(false);
   const { toast } = useToast();
 
-  const { data: statusResponse } = useQuery<{ 
-    success: boolean; 
-    data: { connected: boolean; testMode: boolean; deviceId?: string; message: string } 
-  }>({
-    queryKey: ['/api/sms/status'],
-    refetchInterval: 30000,
-  });
-
-  const connectionStatus = statusResponse?.data || { connected: false, testMode: true, message: 'Checking...' };
-
   const { data: chatsResponse, isLoading: chatsLoading } = useQuery<{ success: boolean; data: SmsChat[] }>({
     queryKey: ['/api/sms/chats'],
     refetchInterval: 5000,
   });
 
   const chats = chatsResponse?.data || [];
-
-  // Query for all messages (for statistics)
-  const { data: allMessagesResponse } = useQuery<{ success: boolean; data: SmsMessage[] }>({
-    queryKey: ['/api/sms/messages'],
-    refetchInterval: 10000,
-  });
-
-  const allMessages = allMessagesResponse?.data || [];
 
   // Query for selected conversation messages (filtered by phone)
   const { data: conversationResponse, isLoading: messagesLoading } = useQuery<{ success: boolean; data: SmsMessage[] }>({
@@ -180,24 +155,6 @@ export default function SmsMonitoring() {
     },
   });
 
-  const syncSmsMutation = useMutation({
-    mutationFn: async () => {
-      const response = await apiRequest('POST', '/api/sms/sync-received');
-      return response.json();
-    },
-    onSuccess: (data: any) => {
-      toast({ 
-        title: "Синхронизация завершена", 
-        description: data.message || `Добавлено ${data.data?.new || 0} новых сообщений` 
-      });
-      queryClient.invalidateQueries({ queryKey: ['/api/sms/messages'] });
-      queryClient.invalidateQueries({ queryKey: ['/api/sms/chats'] });
-    },
-    onError: (error: any) => {
-      toast({ title: "Ошибка синхронизации", description: error.message, variant: "destructive" });
-    },
-  });
-
   const handleSendMessage = (text: string) => {
     if (!selectedPhone || !text.trim()) return;
     sendSmsMutation.mutate({ 
@@ -235,19 +192,6 @@ export default function SmsMonitoring() {
     }
   };
 
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  
-  const stats = useMemo(() => {
-    const allMsgs = allMessages;
-    return {
-      sentToday: allMsgs.filter(m => m.direction === 'outgoing' && new Date(m.createdAt) >= today).length,
-      receivedToday: allMsgs.filter(m => m.direction === 'incoming' && new Date(m.createdAt) >= today).length,
-      deliveryRate: allMsgs.length > 0 ? Math.round((allMsgs.filter(m => m.status === 'delivered' || m.status === 'sent').length / allMsgs.length) * 100) : 0,
-      totalChats: chats.length,
-    };
-  }, [allMessages, chats, today]);
-
   const groupedMessages = useMemo(() => {
     const groups: { date: string; messages: SmsMessage[] }[] = [];
     let currentDate = '';
@@ -266,81 +210,10 @@ export default function SmsMonitoring() {
   }, [conversationMessages]);
 
   return (
-    <div className="space-y-3">
-      {/* Compact header with stats */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-4">
-          <Badge 
-            variant={connectionStatus.connected ? "default" : "secondary"} 
-            className={cn("text-xs", connectionStatus.connected ? "bg-green-600" : "")}
-            data-testid="badge-connection-status"
-          >
-            {connectionStatus.connected ? (
-              <>
-                <Wifi className="h-3 w-3 mr-1" />
-                Подключено
-              </>
-            ) : (
-              <>
-                <WifiOff className="h-3 w-3 mr-1" />
-                {connectionStatus.testMode ? "Тест" : "Откл"}
-              </>
-            )}
-          </Badge>
-          <div className="hidden sm:flex items-center gap-3 text-xs text-muted-foreground">
-            <span className="flex items-center gap-1">
-              <ArrowUpRight className="h-3 w-3" />
-              {stats.sentToday}
-            </span>
-            <span className="flex items-center gap-1">
-              <ArrowDownLeft className="h-3 w-3" />
-              {stats.receivedToday}
-            </span>
-            <span className="flex items-center gap-1">
-              <Percent className="h-3 w-3" />
-              {stats.deliveryRate}%
-            </span>
-            <span className="flex items-center gap-1">
-              <MessageCircle className="h-3 w-3" />
-              {stats.totalChats}
-            </span>
-          </div>
-        </div>
-        <div className="flex items-center gap-2">
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => syncSmsMutation.mutate()}
-            disabled={syncSmsMutation.isPending || !connectionStatus.connected}
-            data-testid="button-sync-sms"
-          >
-            {syncSmsMutation.isPending ? (
-              <RefreshCw className="h-4 w-4 animate-spin" />
-            ) : (
-              <Download className="h-4 w-4" />
-            )}
-          </Button>
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => navigate('/settings')}
-            data-testid="button-settings"
-          >
-            <Settings2 className="h-4 w-4" />
-          </Button>
-        </div>
-      </div>
-
-      {/* Main chat area */}
-      <Card className="overflow-hidden p-0">
-        <div 
-          style={{ 
-            height: 'calc(100vh - 180px)',
-            minHeight: '500px',
-            position: 'relative'
-          }}
-          className="chatscope-container"
-        >
+    <div 
+      className="chatscope-container fixed inset-0 ml-[var(--sidebar-width)]"
+      style={{ zIndex: 10 }}
+    >
               <MainContainer responsive>
                 <Sidebar 
                   position="left" 
@@ -478,8 +351,6 @@ export default function SmsMonitoring() {
                   </ChatContainer>
                 )}
               </MainContainer>
-            </div>
-          </Card>
 
       <BookingDetailDialog
         booking={selectedBooking}
@@ -622,8 +493,12 @@ export default function SmsMonitoring() {
         }
         
         .chatscope-container .cs-avatar {
-          font-size: 0.75rem !important;
-          font-weight: 600 !important;
+          font-size: 0 !important;
+          color: transparent !important;
+        }
+        
+        .chatscope-container .cs-avatar__children {
+          display: none !important;
         }
         
         .chatscope-container .cs-loader {
