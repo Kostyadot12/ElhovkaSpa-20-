@@ -60,11 +60,12 @@ const menuItems = [
 
 export function AppSidebar() {
   const [location] = useLocation();
-  const { newCancellationsCount, newTransfersCount } = useNotificationsContext();
+  const { newCancellationsCount, newTransfersCount, newConfirmationsCount } = useNotificationsContext();
 
   const getBadgeCount = (url: string) => {
     if (url === "/transfers") return newTransfersCount;
     if (url === "/cancellations") return newCancellationsCount;
+    if (url === "/successful") return newConfirmationsCount;
     return 0;
   };
 

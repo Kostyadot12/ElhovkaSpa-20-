@@ -6,13 +6,16 @@ import { BookingRecord, YClientsApiResponse } from "@shared/schema";
 interface NotificationState {
   newCancellationsCount: number;
   newTransfersCount: number;
+  newConfirmationsCount: number;
   markCancellationsSeen: () => void;
   markTransfersSeen: () => void;
+  markConfirmationsSeen: () => void;
 }
 
 const STORAGE_KEYS = {
   SEEN_CANCELLATIONS: "seen_cancellation_ids",
   SEEN_TRANSFERS: "seen_transfer_ids",
+  SEEN_CONFIRMATIONS: "seen_confirmation_ids",
   LAST_NOTIFICATION_TIME: "last_notification_time",
 };
 
@@ -70,8 +73,10 @@ function playNotificationSound() {
 export function useNotifications(): NotificationState {
   const [newCancellationsCount, setNewCancellationsCount] = useState(0);
   const [newTransfersCount, setNewTransfersCount] = useState(0);
+  const [newConfirmationsCount, setNewConfirmationsCount] = useState(0);
   const prevCancellationIdsRef = useRef<Set<number>>(new Set());
   const prevTransferIdsRef = useRef<Set<number>>(new Set());
+  const prevConfirmationIdsRef = useRef<Set<number>>(new Set());
   const isInitializedRef = useRef(false);
 
   const now = new Date();
@@ -127,6 +132,7 @@ export function useNotifications(): NotificationState {
   useEffect(() => {
     const cancellationIds = new Set<number>();
     const transferIds = new Set<number>();
+    const confirmationIds = new Set<number>();
     
     for (const [idStr, response] of Object.entries(clientResponsesMap)) {
       const id = parseInt(idStr, 10);
@@ -134,26 +140,33 @@ export function useNotifications(): NotificationState {
         cancellationIds.add(id);
       } else if (response === 'transfer') {
         transferIds.add(id);
+      } else if (response === 'confirm') {
+        confirmationIds.add(id);
       }
     }
 
     const seenCancellations = getSeenIds(STORAGE_KEYS.SEEN_CANCELLATIONS);
     const seenTransfers = getSeenIds(STORAGE_KEYS.SEEN_TRANSFERS);
+    const seenConfirmations = getSeenIds(STORAGE_KEYS.SEEN_CONFIRMATIONS);
 
     const newCancellations = Array.from(cancellationIds).filter(id => !seenCancellations.has(id));
     const newTransfers = Array.from(transferIds).filter(id => !seenTransfers.has(id));
+    const newConfirmations = Array.from(confirmationIds).filter(id => !seenConfirmations.has(id));
 
     setNewCancellationsCount(newCancellations.length);
     setNewTransfersCount(newTransfers.length);
+    setNewConfirmationsCount(newConfirmations.length);
 
     if (isInitializedRef.current) {
       const prevCancellations = prevCancellationIdsRef.current;
       const prevTransfers = prevTransferIdsRef.current;
+      const prevConfirmations = prevConfirmationIdsRef.current;
       
       const trulyNewCancellations = newCancellations.filter(id => !prevCancellations.has(id) && !seenCancellations.has(id));
       const trulyNewTransfers = newTransfers.filter(id => !prevTransfers.has(id) && !seenTransfers.has(id));
+      const trulyNewConfirmations = newConfirmations.filter(id => !prevConfirmations.has(id) && !seenConfirmations.has(id));
       
-      if (trulyNewCancellations.length > 0 || trulyNewTransfers.length > 0) {
+      if (trulyNewCancellations.length > 0 || trulyNewTransfers.length > 0 || trulyNewConfirmations.length > 0) {
         playNotificationSound();
       }
     } else {
@@ -162,6 +175,7 @@ export function useNotifications(): NotificationState {
 
     prevCancellationIdsRef.current = cancellationIds;
     prevTransferIdsRef.current = transferIds;
+    prevConfirmationIdsRef.current = confirmationIds;
   }, [clientResponsesMap]);
 
   const markCancellationsSeen = useCallback(() => {
@@ -192,11 +206,27 @@ export function useNotifications(): NotificationState {
     setNewTransfersCount(0);
   }, [clientResponsesMap]);
 
+  const markConfirmationsSeen = useCallback(() => {
+    const confirmationIds = new Set<number>();
+    for (const [idStr, response] of Object.entries(clientResponsesMap)) {
+      if (response === 'confirm') {
+        confirmationIds.add(parseInt(idStr, 10));
+      }
+    }
+    
+    const seenConfirmations = getSeenIds(STORAGE_KEYS.SEEN_CONFIRMATIONS);
+    confirmationIds.forEach(id => seenConfirmations.add(id));
+    setSeenIds(STORAGE_KEYS.SEEN_CONFIRMATIONS, seenConfirmations);
+    setNewConfirmationsCount(0);
+  }, [clientResponsesMap]);
+
   return {
     newCancellationsCount,
     newTransfersCount,
+    newConfirmationsCount,
     markCancellationsSeen,
     markTransfersSeen,
+    markConfirmationsSeen,
   };
 }
 
