@@ -42,8 +42,9 @@ function substituteSmsMarcos(
   
   // Remove service codes like A14.01.013 from service title
   let cleanServiceTitle = data.serviceTitle || 'услуга';
-  // Pattern matches codes like A14.01.013, B01.002.001, etc.
-  cleanServiceTitle = cleanServiceTitle.replace(/\b[A-ZА-Я]\d{2}\.\d{2,3}\.\d{3}\b\s*/gi, '').trim();
+  // Pattern matches codes like А14.01.013, B01.002.001, etc. (cyrillic or latin letter + digits with dots)
+  // Note: \b doesn't work with Cyrillic, so we use a more flexible pattern
+  cleanServiceTitle = cleanServiceTitle.replace(/[A-ZА-Яа-яa-z]\d{1,2}\.\d{1,3}\.\d{1,3}\s*/gi, '').trim();
   result = result.replace(/{service_title}/g, cleanServiceTitle);
   result = result.replace(/{service_price}/g, data.servicePrice && data.servicePrice > 0 ? `${data.servicePrice} ₽` : '');
   result = result.replace(/{branch_name}/g, data.branchName || 'Клиника');
@@ -2719,13 +2720,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return res.status(400).json({ success: false, message: "Template is required" });
       }
       
-      // Удаляем медицинские коды типа "А14.01.013" перед AI обработкой
-      // Паттерн: кириллическая или латинская буква + цифры с точками
-      const medicalCodePattern = /[А-Яа-яA-Za-z]\d{1,2}\.\d{1,3}\.\d{1,3}/g;
-      const cleanedTemplate = template.replace(medicalCodePattern, '').replace(/\s{2,}/g, ' ').trim();
-      console.log('[AI Template Uniquify] Original:', template.substring(0, 100));
-      console.log('[AI Template Uniquify] Cleaned:', cleanedTemplate.substring(0, 100));
-      console.log('[AI Template Uniquify] Removed medical codes, original length:', template.length, 'cleaned:', cleanedTemplate.length);
+      // Медицинские коды типа "А14.01.013" удаляются при подстановке макроса {service_title}
+      // в функции substituteSmsMarcos, а не здесь
       
       const settings = await storage.getAiSettings();
       if (!settings?.apiKeyEncrypted || !settings.isEnabled) {
@@ -2799,7 +2795,7 @@ ${preserveDigitBlock ? `2. СОХРАНИ БЛОК С ЦИФРАМИ ДОСЛО�
                 model: settings.model,
                 messages: [
                   { role: 'system', content: templateSystemPrompt },
-                  { role: 'user', content: cleanedTemplate }
+                  { role: 'user', content: template }
                 ],
                 temperature: settings.temperature || 0.7,
                 max_tokens: 500,
