@@ -1,4 +1,4 @@
-import { Calendar, Settings, CheckCircle2, MessageSquare, ThumbsUp, ArrowRightLeft, Ban, Users } from "lucide-react";
+import { Calendar, Settings, CheckCircle2, MessageSquare, ThumbsUp, ArrowRightLeft, Ban, Users, Moon, Sun, PanelLeftClose } from "lucide-react";
 import {
   Sidebar,
   SidebarContent,
@@ -10,7 +10,9 @@ import {
   SidebarMenuItem,
   SidebarHeader,
   SidebarFooter,
+  useSidebar,
 } from "@/components/ui/sidebar";
+import { useTheme } from "@/components/theme-provider";
 import { Badge } from "@/components/ui/badge";
 import { Link, useLocation } from "wouter";
 import { useNotificationsContext } from "@/hooks/use-notifications";
@@ -47,6 +49,32 @@ const menuItems = [
     icon: MessageSquare,
   },
 ];
+
+function SidebarTriggerButton() {
+  const { toggleSidebar } = useSidebar();
+  return (
+    <button
+      onClick={toggleSidebar}
+      className="h-8 w-8 inline-flex items-center justify-center rounded-md hover-elevate"
+      data-testid="button-sidebar-toggle"
+    >
+      <PanelLeftClose className="h-4 w-4" />
+    </button>
+  );
+}
+
+function ThemeToggleButton() {
+  const { theme, setTheme } = useTheme();
+  return (
+    <button
+      onClick={() => setTheme(theme === "light" ? "dark" : "light")}
+      className="h-8 w-8 inline-flex items-center justify-center rounded-md hover-elevate"
+      data-testid="button-theme-toggle"
+    >
+      {theme === "light" ? <Moon className="h-4 w-4" /> : <Sun className="h-4 w-4" />}
+    </button>
+  );
+}
 
 export function AppSidebar() {
   const [location] = useLocation();
@@ -107,17 +135,17 @@ export function AppSidebar() {
           </SidebarGroupContent>
         </SidebarGroup>
       </SidebarContent>
-      <SidebarFooter className="border-t border-sidebar-border p-4">
-        <SidebarMenu>
-          <SidebarMenuItem>
-            <SidebarMenuButton asChild data-testid="link-settings">
-              <Link href="/settings">
-                <Settings className="h-4 w-4" />
-                <span>Настройки</span>
-              </Link>
-            </SidebarMenuButton>
-          </SidebarMenuItem>
-        </SidebarMenu>
+      <SidebarFooter className="border-t border-sidebar-border p-2">
+        <div className="flex items-center justify-between px-2">
+          <SidebarTriggerButton />
+          <ThemeToggleButton />
+          <SidebarMenuButton asChild className="flex-1 ml-2" data-testid="link-settings">
+            <Link href="/settings">
+              <Settings className="h-4 w-4" />
+              <span>Настройки</span>
+            </Link>
+          </SidebarMenuButton>
+        </div>
       </SidebarFooter>
     </Sidebar>
   );
