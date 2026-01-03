@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from "react";
+import { useState, useMemo } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { format } from "date-fns";
 import { ru } from "date-fns/locale";
@@ -12,7 +12,6 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { Separator } from "@/components/ui/separator";
 import { SmsMessage, Company, BookingRecord, YClientsApiResponse } from "@shared/schema";
 import { useToast } from "@/hooks/use-toast";
-import { useNotificationsContext } from "@/hooks/use-notifications";
 import { queryClient, apiRequest } from "@/lib/queryClient";
 
 function formatBookingTime(timestamp: number): string {
@@ -34,11 +33,6 @@ export default function Cancellations() {
   const [selectedCompanyId, setSelectedCompanyId] = useState<string>("all");
   const [isRefreshing, setIsRefreshing] = useState(false);
   const { toast } = useToast();
-  const { markCancellationsSeen } = useNotificationsContext();
-
-  useEffect(() => {
-    markCancellationsSeen();
-  }, [markCancellationsSeen]);
 
   const { data: companiesResponse } = useQuery<{
     success: boolean;

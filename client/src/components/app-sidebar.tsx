@@ -78,12 +78,11 @@ function ThemeToggleButton() {
 
 export function AppSidebar() {
   const [location] = useLocation();
-  const { newCancellationsCount, newTransfersCount, newConfirmationsCount } = useNotificationsContext();
+  const { cancellationsCount, transfersCount } = useNotificationsContext();
 
   const getBadgeCount = (url: string) => {
-    if (url === "/transfers") return newTransfersCount;
-    if (url === "/cancellations") return newCancellationsCount;
-    if (url === "/successful") return newConfirmationsCount;
+    if (url === "/transfers") return transfersCount;
+    if (url === "/cancellations") return cancellationsCount;
     return 0;
   };
 
