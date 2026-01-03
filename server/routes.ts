@@ -1515,6 +1515,20 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  app.post("/api/sms/chats/:phone/read", async (req, res) => {
+    try {
+      const { phone } = req.params;
+      if (!phone) {
+        return res.status(400).json({ success: false, message: "Phone is required" });
+      }
+      await storage.markChatAsRead(phone);
+      res.json({ success: true });
+    } catch (error: any) {
+      console.error("Error marking chat as read:", error);
+      res.status(500).json({ success: false, message: error.message });
+    }
+  });
+
   // Get bookings by client phone number
   app.get("/api/bookings/by-phone/:phone", async (req, res) => {
     try {
