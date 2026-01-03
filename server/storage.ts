@@ -117,6 +117,7 @@ export interface IStorage {
   createSmsMessage(data: InsertSmsMessage): Promise<SmsMessage>;
   updateSmsMessageStatus(id: number, status: string): Promise<void>;
   getSmsChatsByPhone(): Promise<{ phone: string; clientName: string | null; lastMessage: string; lastMessageAt: Date; unreadCount: number }[]>;
+  markChatAsRead(phone: string): Promise<void>;
   findPendingActionByPhone(phone: string): Promise<SmsMessage | null>;
   markActionHandled(id: number, action: string, clientResponse?: string): Promise<void>;
   getLastSmsForBookings(bookingIds: number[]): Promise<Map<number, { sentAt: Date; status: string }>>;
@@ -1007,19 +1008,42 @@ export class DbStorage implements IStorage {
 
   async getSmsChatsByPhone(): Promise<{ phone: string; clientName: string | null; lastMessage: string; lastMessageAt: Date; unreadCount: number }[]> {
     const result = await db.execute(sql`
-      SELECT * FROM (
+      WITH last_messages AS (
         SELECT DISTINCT ON (phone) 
           phone,
           client_name as "clientName",
           message as "lastMessage",
-          created_at as "lastMessageAt",
-          0 as "unreadCount"
+          created_at as "lastMessageAt"
         FROM sms_messages
         ORDER BY phone, created_at DESC
-      ) AS chats
-      ORDER BY "lastMessageAt" DESC
+      ),
+      unread_counts AS (
+        SELECT phone, COUNT(*) as unread
+        FROM sms_messages
+        WHERE direction = 'incoming' 
+          AND (chat_read IS NULL OR chat_read = false)
+        GROUP BY phone
+      )
+      SELECT 
+        lm.phone,
+        lm."clientName",
+        lm."lastMessage",
+        lm."lastMessageAt",
+        COALESCE(uc.unread, 0)::int as "unreadCount"
+      FROM last_messages lm
+      LEFT JOIN unread_counts uc ON lm.phone = uc.phone
+      ORDER BY lm."lastMessageAt" DESC
     `);
     return result.rows as any;
+  }
+
+  async markChatAsRead(phone: string): Promise<void> {
+    await db.update(smsMessages)
+      .set({ chatRead: true })
+      .where(and(
+        eq(smsMessages.phone, phone),
+        eq(smsMessages.direction, 'incoming')
+      ));
   }
 
   async findPendingActionByPhone(phone: string): Promise<SmsMessage | null> {
@@ -1037,6 +1061,10 @@ export class DbStorage implements IStorage {
   }
 
   async markActionHandled(id: number, action: string, clientResponse?: string): Promise<void> {
+    // Get the message to find the phone
+    const msg = await db.select().from(smsMessages).where(eq(smsMessages.id, id)).limit(1);
+    const phone = msg[0]?.phone;
+    
     await db.update(smsMessages)
       .set({ 
         handledAction: action, 
@@ -1045,6 +1073,11 @@ export class DbStorage implements IStorage {
         clientResponse: clientResponse || action,
       })
       .where(eq(smsMessages.id, id));
+    
+    // Auto-mark chat as read when client responds with 1/2/3
+    if (phone) {
+      await this.markChatAsRead(phone);
+    }
   }
   
   async getBookingClientResponses(bookingIds: number[]): Promise<Map<number, string>> {

@@ -530,6 +530,7 @@ export const smsMessages = pgTable("sms_messages", {
   handledAt: timestamp("handled_at"), // When action was executed
   transferIgnored: boolean("transfer_ignored").default(false), // Transfer marked as handled/ignored
   cancelIgnored: boolean("cancel_ignored").default(false), // Cancel marked as handled/ignored
+  chatRead: boolean("chat_read").default(false), // Chat marked as read by operator
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 
