@@ -44,3 +44,4 @@ integrations = ["javascript_mem_db:1.0.0", "javascript_database:1.0.0"]
 [userenv]
 
 [userenv.shared]
+SHARED_DATABASE_URL = "postgresql://neondb_owner:npg_U0FWnxuTNQE8@ep-noisy-firefly-aeism9nc.c-2.us-east-2.aws.neon.tech/neondb?sslmode=require"

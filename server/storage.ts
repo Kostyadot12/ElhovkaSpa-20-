@@ -44,8 +44,9 @@ import {
 // Configure WebSocket for Neon
 neonConfig.webSocketConstructor = ws;
 
-// Database connection
-const pool = new Pool({ connectionString: process.env.DATABASE_URL });
+// Database connection - use shared URL for both dev and production
+const databaseUrl = process.env.SHARED_DATABASE_URL || process.env.DATABASE_URL;
+const pool = new Pool({ connectionString: databaseUrl });
 const db = drizzle(pool);
 
 export interface IStorage {
