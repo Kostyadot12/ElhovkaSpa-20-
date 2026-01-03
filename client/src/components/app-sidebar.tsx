@@ -1,4 +1,4 @@
-import { Calendar, Settings, CheckCircle2, MessageSquare, ThumbsUp, ArrowRightLeft, Ban, Users, Moon, Sun, PanelLeftClose } from "lucide-react";
+import { Calendar, Settings, CheckCircle2, MessageSquare, ThumbsUp, ArrowRightLeft, Ban, Users, Moon, Sun, PanelLeftClose, BarChart3 } from "lucide-react";
 import {
   Sidebar,
   SidebarContent,
@@ -47,6 +47,11 @@ const menuItems = [
     title: "Чаты",
     url: "/sms-monitoring",
     icon: MessageSquare,
+  },
+  {
+    title: "Аналитика",
+    url: "/analytics",
+    icon: BarChart3,
   },
 ];
 

@@ -19,6 +19,7 @@ import Transfers from "@/pages/transfers";
 import Cancellations from "@/pages/cancellations";
 import Clients from "@/pages/clients";
 import SmsMonitoring from "@/pages/sms-monitoring";
+import Analytics from "@/pages/analytics";
 import Settings from "@/pages/settings";
 import NotFound from "@/pages/not-found";
 
@@ -31,6 +32,7 @@ function Router() {
       <Route path="/cancellations" component={Cancellations} />
       <Route path="/clients" component={Clients} />
       <Route path="/sms-monitoring" component={SmsMonitoring} />
+      <Route path="/analytics" component={Analytics} />
       <Route path="/settings" component={Settings} />
       <Route component={NotFound} />
     </Switch>

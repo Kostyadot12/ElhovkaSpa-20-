@@ -3091,6 +3091,135 @@ ${preserveDigitBlock ? `2. СОХРАНИ БЛОК С ЦИФРАМИ ДОСЛО�
     }
   });
 
+  // ============================================
+  // SMS CONFIRMATION ANALYTICS
+  // ============================================
+  
+  app.get("/api/analytics/sms-confirmation", async (req, res) => {
+    try {
+      const { startDate, endDate, companyId } = req.query;
+      
+      if (!startDate || !endDate) {
+        return res.status(400).json({ 
+          success: false, 
+          message: "startDate and endDate are required" 
+        });
+      }
+      
+      // Parse dates to Unix timestamps
+      const start = new Date(startDate as string);
+      const end = new Date(endDate as string);
+      // Set end date to end of day
+      end.setHours(23, 59, 59, 999);
+      const startTs = Math.floor(start.getTime() / 1000);
+      const endTs = Math.floor(end.getTime() / 1000);
+      
+      // Get bookings for the period
+      const bookings = await storage.getBookings({
+        startDate: startTs,
+        endDate: endTs,
+        companyId: companyId ? Number(companyId) : undefined,
+      });
+      
+      // Get all SMS messages for these bookings
+      const bookingIds = bookings.map(b => b.id);
+      
+      // Query SMS stats from database
+      const { db } = await import("./db");
+      const { smsMessages } = await import("@shared/schema");
+      const { eq, and, inArray, sql, isNotNull } = await import("drizzle-orm");
+      
+      // Get outgoing messages (confirmations sent) linked to bookings
+      let smsQuery = db.select({
+        bookingId: smsMessages.bookingId,
+        handledAction: smsMessages.handledAction,
+        direction: smsMessages.direction,
+        isActionPending: smsMessages.isActionPending,
+      }).from(smsMessages);
+      
+      if (bookingIds.length > 0) {
+        smsQuery = smsQuery.where(inArray(smsMessages.bookingId, bookingIds)) as any;
+      }
+      
+      const allSmsForBookings = await smsQuery;
+      
+      // Calculate stats by UNIQUE bookings (not message count)
+      const outgoingMessages = allSmsForBookings.filter(m => m.direction === 'outgoing');
+      const bookingsWithSms = new Set(outgoingMessages.map(m => m.bookingId).filter(Boolean));
+      
+      // Get unique bookings with each response type
+      const bookingsConfirmed = new Set(
+        allSmsForBookings.filter(m => m.handledAction === 'confirm').map(m => m.bookingId).filter(Boolean)
+      );
+      const bookingsTransferred = new Set(
+        allSmsForBookings.filter(m => m.handledAction === 'transfer').map(m => m.bookingId).filter(Boolean)
+      );
+      const bookingsCancelled = new Set(
+        allSmsForBookings.filter(m => m.handledAction === 'cancel').map(m => m.bookingId).filter(Boolean)
+      );
+      
+      // All bookings that received any response
+      const bookingsWithResponse = new Set<number | null>();
+      bookingsConfirmed.forEach(id => bookingsWithResponse.add(id));
+      bookingsTransferred.forEach(id => bookingsWithResponse.add(id));
+      bookingsCancelled.forEach(id => bookingsWithResponse.add(id));
+      
+      const confirmResponses = bookingsConfirmed.size;
+      const transferResponses = bookingsTransferred.size;
+      const cancelResponses = bookingsCancelled.size;
+      
+      // Calculate booking status breakdown
+      const statusBreakdown = {
+        waiting: bookings.filter(b => b.attendance === 0 && !b.confirmed).length,
+        confirmed: bookings.filter(b => b.confirmed || b.attendance === 2).length,
+        attended: bookings.filter(b => b.attendance === 1).length,
+        noShow: bookings.filter(b => b.attendance === -1).length,
+      };
+      
+      // Response rate calculation
+      const totalSentToClients = bookingsWithSms.size;
+      const totalResponses = confirmResponses + transferResponses + cancelResponses;
+      const responseRate = totalSentToClients > 0 
+        ? Math.round((totalResponses / totalSentToClients) * 100) 
+        : 0;
+      
+      res.json({
+        success: true,
+        data: {
+          period: {
+            startDate: start.toISOString(),
+            endDate: end.toISOString(),
+          },
+          bookings: {
+            total: bookings.length,
+            withSmsSent: totalSentToClients,
+            withoutSms: bookings.length - totalSentToClients,
+          },
+          statuses: statusBreakdown,
+          smsStats: {
+            totalSent: outgoingMessages.length,
+            responses: {
+              confirm: confirmResponses,
+              transfer: transferResponses,
+              cancel: cancelResponses,
+              total: totalResponses,
+            },
+            noResponse: totalSentToClients - bookingsWithResponse.size,
+          },
+          rates: {
+            responseRate: responseRate,
+            confirmRate: totalResponses > 0 
+              ? Math.round((confirmResponses / totalResponses) * 100) 
+              : 0,
+          },
+        },
+      });
+    } catch (error: any) {
+      console.error('[Analytics] Error:', error);
+      res.status(500).json({ success: false, message: error.message });
+    }
+  });
+
   const httpServer = createServer(app);
   return httpServer;
 }
