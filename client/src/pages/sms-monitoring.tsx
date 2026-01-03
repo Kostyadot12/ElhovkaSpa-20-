@@ -113,30 +113,6 @@ export default function SmsMonitoring() {
 
   const selectedChat = selectedPhone ? chats.find(c => c.phone === selectedPhone) : null;
 
-  useEffect(() => {
-    if (initialPhoneHandled) return;
-    
-    const params = new URLSearchParams(searchString);
-    const phoneParam = params.get('phone');
-    
-    if (phoneParam && chats.length > 0) {
-      const normalizedParam = phoneParam.replace(/\D/g, '').slice(-10);
-      const matchingChat = chats.find(c => {
-        const normalizedConvPhone = c.phone.replace(/\D/g, '').slice(-10);
-        return normalizedConvPhone === normalizedParam;
-      });
-      
-      if (matchingChat) {
-        setSelectedPhone(matchingChat.phone);
-      } else {
-        setSelectedPhone(phoneParam);
-      }
-      
-      navigate('/sms-monitoring', { replace: true });
-      setInitialPhoneHandled(true);
-    }
-  }, [searchString, chats, initialPhoneHandled, navigate]);
-
   const sendSmsMutation = useMutation({
     mutationFn: async (data: { phone: string; message: string; clientName?: string }) => {
       const response = await apiRequest('POST', '/api/sms/send', data);
@@ -154,6 +130,50 @@ export default function SmsMonitoring() {
       toast({ title: "Ошибка отправки", description: error.message, variant: "destructive" });
     },
   });
+
+  const markChatAsRead = async (phone: string) => {
+    try {
+      await apiRequest('POST', `/api/sms/chats/${encodeURIComponent(phone)}/read`, {});
+      queryClient.invalidateQueries({ queryKey: ['/api/sms/chats'] });
+    } catch (error) {
+      console.error('Failed to mark chat as read:', error);
+    }
+  };
+
+  useEffect(() => {
+    if (initialPhoneHandled) return;
+    
+    const params = new URLSearchParams(searchString);
+    const phoneParam = params.get('phone');
+    
+    if (phoneParam && chats.length > 0) {
+      const normalizedParam = phoneParam.replace(/\D/g, '').slice(-10);
+      const matchingChat = chats.find(c => {
+        const normalizedConvPhone = c.phone.replace(/\D/g, '').slice(-10);
+        return normalizedConvPhone === normalizedParam;
+      });
+      
+      if (matchingChat) {
+        setSelectedPhone(matchingChat.phone);
+        if (matchingChat.unreadCount > 0) {
+          markChatAsRead(matchingChat.phone);
+        }
+      } else {
+        setSelectedPhone(phoneParam);
+      }
+      
+      navigate('/sms-monitoring', { replace: true });
+      setInitialPhoneHandled(true);
+    }
+  }, [searchString, chats, initialPhoneHandled, navigate]);
+
+  const handleSelectChat = (phone: string) => {
+    setSelectedPhone(phone);
+    const chat = chats.find(c => c.phone === phone);
+    if (chat && chat.unreadCount > 0) {
+      markChatAsRead(phone);
+    }
+  };
 
   const handleSendMessage = (text: string) => {
     if (!selectedPhone || !text.trim()) return;
@@ -235,7 +255,7 @@ export default function SmsMonitoring() {
                         lastActivityTime={formatDate(new Date(chat.lastMessageAt))}
                         unreadCnt={chat.unreadCount}
                         active={selectedPhone === chat.phone}
-                        onClick={() => setSelectedPhone(chat.phone)}
+                        onClick={() => handleSelectChat(chat.phone)}
                         data-testid={`conversation-${chat.phone}`}
                       >
                         <Avatar 
