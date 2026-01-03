@@ -529,6 +529,7 @@ export const smsMessages = pgTable("sms_messages", {
   clientResponse: text("client_response"), // Client's response type: 'confirm' | 'transfer' | 'cancel'
   handledAt: timestamp("handled_at"), // When action was executed
   transferIgnored: boolean("transfer_ignored").default(false), // Transfer marked as handled/ignored
+  cancelIgnored: boolean("cancel_ignored").default(false), // Cancel marked as handled/ignored
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 

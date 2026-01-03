@@ -126,6 +126,10 @@ export interface IStorage {
   getAllTransfers(): Promise<SmsMessage[]>;
   ignoreTransfer(bookingId: number): Promise<void>;
   
+  // Cancel management methods
+  getAllCancellations(): Promise<SmsMessage[]>;
+  ignoreCancellation(bookingId: number): Promise<void>;
+  
   // Local Confirmation methods
   getLocalConfirmations(filters?: { startDate?: Date; endDate?: Date; companyId?: number }): Promise<LocalConfirmation[]>;
   getLocalConfirmationByBookingId(bookingId: number): Promise<LocalConfirmation | undefined>;
@@ -1111,6 +1115,28 @@ export class DbStorage implements IStorage {
       .where(and(
         eq(smsMessages.bookingId, bookingId),
         eq(smsMessages.clientResponse, 'transfer')
+      ));
+  }
+
+  // Cancel management methods
+  async getAllCancellations(): Promise<SmsMessage[]> {
+    // Get all SMS with clientResponse = 'cancel' that are not ignored
+    return db.select().from(smsMessages)
+      .where(and(
+        eq(smsMessages.clientResponse, 'cancel'),
+        eq(smsMessages.direction, 'outgoing'),
+        sql`${smsMessages.cancelIgnored} IS NOT TRUE`
+      ))
+      .orderBy(desc(smsMessages.handledAt));
+  }
+
+  async ignoreCancellation(bookingId: number): Promise<void> {
+    // Mark all cancellations for this booking as ignored
+    await db.update(smsMessages)
+      .set({ cancelIgnored: true })
+      .where(and(
+        eq(smsMessages.bookingId, bookingId),
+        eq(smsMessages.clientResponse, 'cancel')
       ));
   }
 

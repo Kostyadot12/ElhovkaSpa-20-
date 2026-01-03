@@ -2506,6 +2506,29 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  // Cancellation API routes
+  app.get("/api/cancellations", async (req, res) => {
+    try {
+      const cancellations = await storage.getAllCancellations();
+      res.json({ success: true, data: cancellations });
+    } catch (error: any) {
+      res.status(500).json({ success: false, message: error.message });
+    }
+  });
+
+  app.post("/api/cancellations/:bookingId/ignore", async (req, res) => {
+    try {
+      const bookingId = parseInt(req.params.bookingId, 10);
+      if (isNaN(bookingId)) {
+        return res.status(400).json({ success: false, message: "Invalid booking ID" });
+      }
+      await storage.ignoreCancellation(bookingId);
+      res.json({ success: true });
+    } catch (error: any) {
+      res.status(500).json({ success: false, message: error.message });
+    }
+  });
+
   // Local Confirmation API routes
   app.get("/api/confirmations", async (req, res) => {
     try {
