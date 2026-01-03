@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect } from "react";
+import { useState, useMemo } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { format } from "date-fns";
 import { ru } from "date-fns/locale";
@@ -15,7 +15,6 @@ import { DateRangeSelector } from "@/components/date-range-selector";
 import { DateRange, DatePreset, DATE_PRESETS } from "@/lib/date-utils";
 import { BookingRecord, YClientsApiResponse, Company, getBookingStatus } from "@shared/schema";
 import { useToast } from "@/hooks/use-toast";
-import { useNotificationsContext } from "@/hooks/use-notifications";
 import { queryClient } from "@/lib/queryClient";
 
 function formatBookingTime(timestamp: number): string {
@@ -70,11 +69,6 @@ export default function Successful() {
   const { toast } = useToast();
 
   const { startDate, endDate } = getDateRangeTimestamps(dateRange);
-  const { markConfirmationsSeen } = useNotificationsContext();
-
-  useEffect(() => {
-    markConfirmationsSeen();
-  }, [markConfirmationsSeen]);
 
   const { data: companiesResponse } = useQuery<{
     success: boolean;
