@@ -11,7 +11,6 @@ import {
   Search,
   ConversationList,
   Conversation,
-  Avatar,
   ConversationHeader,
   MessageSeparator,
 } from "@chatscope/chat-ui-kit-react";
@@ -61,14 +60,6 @@ function formatMessageDate(date: Date): string {
   }
 }
 
-function getAvatarColor(phone: string): string {
-  const colors = [
-    '#FF6B6B', '#4ECDC4', '#45B7D1', '#96CEB4', '#FFEAA7',
-    '#DDA0DD', '#98D8C8', '#F7DC6F', '#BB8FCE', '#85C1E9'
-  ];
-  const hash = phone.split('').reduce((acc, char) => acc + char.charCodeAt(0), 0);
-  return colors[hash % colors.length];
-}
 
 export default function SmsMonitoring() {
   const searchString = useSearch();
@@ -257,16 +248,7 @@ export default function SmsMonitoring() {
                         active={selectedPhone === chat.phone}
                         onClick={() => handleSelectChat(chat.phone)}
                         data-testid={`conversation-${chat.phone}`}
-                      >
-                        <Avatar 
-                          name={chat.clientName || chat.phone}
-                          src=""
-                          style={{ 
-                            backgroundColor: getAvatarColor(chat.phone),
-                            color: 'white'
-                          }}
-                        />
-                      </Conversation>
+                      />
                     ))}
                     {filteredChats.length === 0 && !chatsLoading && (
                       <div className="p-8 text-center text-muted-foreground">
@@ -283,14 +265,6 @@ export default function SmsMonitoring() {
                   <ChatContainer>
                     <ConversationHeader>
                       <ConversationHeader.Back onClick={() => setSelectedPhone(null)} />
-                      <Avatar 
-                        name={selectedChat.clientName || selectedPhone}
-                        src=""
-                        style={{ 
-                          backgroundColor: getAvatarColor(selectedPhone),
-                          color: 'white'
-                        }}
-                      />
                       <ConversationHeader.Content 
                         userName={selectedChat.clientName || selectedPhone}
                         info={selectedChat.clientName ? selectedPhone : `${conversationMessages.length} сообщений`}
@@ -331,16 +305,6 @@ export default function SmsMonitoring() {
                                 position: 'single',
                               }}
                             >
-                              {msg.direction === 'incoming' && (
-                                <Avatar 
-                                  name={selectedChat.clientName || selectedPhone}
-                                  src=""
-                                  style={{ 
-                                    backgroundColor: getAvatarColor(selectedPhone),
-                                    color: 'white'
-                                  }}
-                                />
-                              )}
                               <Message.Footer 
                                 sentTime={formatTime(new Date(msg.createdAt))}
                                 sender={msg.status === 'delivered' ? '✓✓' : msg.status === 'sent' ? '✓' : ''}
