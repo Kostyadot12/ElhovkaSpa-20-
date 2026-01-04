@@ -1,6 +1,6 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useLocation } from "wouter";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -265,13 +265,47 @@ function CompleteStep({ onBack }: { onBack?: () => void }) {
 }
 
 export default function OnboardingPage() {
-  const [step, setStep] = useState(0);
+  const [step, setStep] = useState<number | null>(null);
+
+  // Check which credentials are already configured
+  const { data: yclientsStatus } = useQuery<{ hasCredentials: boolean }>({
+    queryKey: ["/api/auth/credentials/yclients"],
+  });
+  
+  const { data: textbeeStatus } = useQuery<{ hasCredentials: boolean }>({
+    queryKey: ["/api/auth/credentials/textbee"],
+  });
+
+  // Determine initial step based on configured credentials
+  useEffect(() => {
+    if (step !== null) return; // Already set
+    
+    const hasYclients = yclientsStatus?.hasCredentials ?? false;
+    const hasTextbee = textbeeStatus?.hasCredentials ?? false;
+    
+    if (hasYclients && hasTextbee) {
+      setStep(2); // Go to complete step
+    } else if (hasYclients) {
+      setStep(1); // Go to TextBee step
+    } else {
+      setStep(0); // Start from beginning
+    }
+  }, [yclientsStatus, textbeeStatus, step]);
 
   const steps = [
     { title: "YClients", component: YClientsStep },
     { title: "SMS", component: TextBeeStep },
     { title: "Готово", component: CompleteStep },
   ];
+
+  // Show loading while determining step
+  if (step === null) {
+    return (
+      <div className="min-h-screen bg-background flex items-center justify-center">
+        <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
+      </div>
+    );
+  }
 
   const CurrentStep = steps[step].component;
 
