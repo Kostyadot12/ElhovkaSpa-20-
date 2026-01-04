@@ -15,7 +15,6 @@ interface StepProps {
 }
 
 function YClientsStep({ onNext, onBack }: StepProps) {
-  const [partnerToken, setPartnerToken] = useState("");
   const [login, setLogin] = useState("");
   const [password, setPassword] = useState("");
   const { toast } = useToast();
@@ -26,15 +25,19 @@ function YClientsStep({ onNext, onBack }: StepProps) {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "include",
-        body: JSON.stringify({ partnerToken, login, password }),
+        body: JSON.stringify({ login, password }),
       });
       if (!res.ok) {
         const data = await res.json();
         throw new Error(data.error || "Failed to save");
       }
+      return res.json();
     },
-    onSuccess: () => {
-      toast({ title: "YClients настроен", description: "Данные успешно сохранены" });
+    onSuccess: (data) => {
+      toast({ 
+        title: "YClients подключен", 
+        description: data.userName ? `Авторизован как ${data.userName}` : "Данные успешно сохранены" 
+      });
       onNext();
     },
     onError: (error: Error) => {
@@ -47,26 +50,15 @@ function YClientsStep({ onNext, onBack }: StepProps) {
       <CardHeader>
         <CardTitle className="flex items-center gap-2">
           <Settings className="h-5 w-5" />
-          Настройка YClients
+          Подключение YClients
         </CardTitle>
         <CardDescription>
-          Введите данные для подключения к API YClients
+          Введите данные от вашего аккаунта YClients для подключения системы
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
         <div className="space-y-2">
-          <Label htmlFor="partnerToken">Partner Token</Label>
-          <Input
-            id="partnerToken"
-            type="password"
-            value={partnerToken}
-            onChange={(e) => setPartnerToken(e.target.value)}
-            placeholder="Ваш Partner Token от YClients"
-            data-testid="input-partner-token"
-          />
-        </div>
-        <div className="space-y-2">
-          <Label htmlFor="login">Логин</Label>
+          <Label htmlFor="login">Логин YClients</Label>
           <Input
             id="login"
             type="text"
@@ -87,6 +79,9 @@ function YClientsStep({ onNext, onBack }: StepProps) {
             data-testid="input-yclients-password"
           />
         </div>
+        <p className="text-xs text-muted-foreground">
+          Мы используем ваши данные только для подключения к API YClients. Пароль хранится в зашифрованном виде.
+        </p>
         <div className="flex gap-2 pt-4">
           {onBack && (
             <Button variant="outline" onClick={onBack} data-testid="button-back">
@@ -97,13 +92,13 @@ function YClientsStep({ onNext, onBack }: StepProps) {
           <Button
             className="flex-1"
             onClick={() => saveMutation.mutate()}
-            disabled={!partnerToken || !login || !password || saveMutation.isPending}
+            disabled={!login || !password || saveMutation.isPending}
             data-testid="button-save-yclients"
           >
             {saveMutation.isPending ? (
               <Loader2 className="h-4 w-4 animate-spin mr-2" />
             ) : null}
-            Сохранить и продолжить
+            Подключить YClients
             <ArrowRight className="h-4 w-4 ml-2" />
           </Button>
         </div>

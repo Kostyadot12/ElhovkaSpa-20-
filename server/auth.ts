@@ -191,16 +191,53 @@ router.get("/credentials/yclients", requireAuth, async (req: AuthenticatedReques
 
 router.post("/credentials/yclients", requireAuth, async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const { partnerToken, login, password } = req.body;
+    const { login, password } = req.body;
     
-    if (!partnerToken || !login || !password) {
-      return res.status(400).json({ error: "Partner token, login, and password are required" });
+    if (!login || !password) {
+      return res.status(400).json({ error: "Login and password are required" });
     }
     
-    // Encrypt credentials
-    const partnerTokenEncrypted = encrypt(partnerToken);
+    // Use server-side Partner Token
+    const partnerToken = process.env.YCLIENTS_PARTNER_TOKEN;
+    if (!partnerToken) {
+      console.error("YCLIENTS_PARTNER_TOKEN not configured on server");
+      return res.status(500).json({ error: "Server configuration error" });
+    }
+    
+    // Authenticate with YClients API to get user token
+    const axios = (await import("axios")).default;
+    let userToken: string;
+    let userName: string = "";
+    
+    try {
+      const authResponse = await axios.post(
+        "https://api.yclients.com/api/v1/auth",
+        { login, password },
+        {
+          headers: {
+            "Accept": "application/vnd.yclients.v2+json",
+            "Authorization": `Bearer ${partnerToken}`,
+            "Content-Type": "application/json",
+          },
+        }
+      );
+      
+      if (!authResponse.data.success || !authResponse.data.data?.user_token) {
+        return res.status(401).json({ error: "Invalid YClients credentials" });
+      }
+      
+      userToken = authResponse.data.data.user_token;
+      userName = authResponse.data.data.name || "";
+      console.log(`[YClients Auth] User authenticated: ${userName}`);
+    } catch (authError: any) {
+      console.error("YClients auth error:", authError.response?.data || authError.message);
+      return res.status(401).json({ error: "Failed to authenticate with YClients. Check your credentials." });
+    }
+    
+    // Encrypt credentials for storage
     const loginEncrypted = encrypt(login);
     const passwordEncrypted = encrypt(password);
+    const userTokenEncrypted = encrypt(userToken);
     
     // Upsert credentials
     const existing = await db.select().from(userYclientsCredentials)
@@ -209,9 +246,9 @@ router.post("/credentials/yclients", requireAuth, async (req: AuthenticatedReque
     if (existing.length > 0) {
       await db.update(userYclientsCredentials)
         .set({
-          partnerTokenEncrypted,
           loginEncrypted,
           passwordEncrypted,
+          userTokenEncrypted,
           isConfigured: true,
           updatedAt: new Date(),
         })
@@ -219,14 +256,14 @@ router.post("/credentials/yclients", requireAuth, async (req: AuthenticatedReque
     } else {
       await db.insert(userYclientsCredentials).values({
         userId: req.userId!,
-        partnerTokenEncrypted,
         loginEncrypted,
         passwordEncrypted,
+        userTokenEncrypted,
         isConfigured: true,
       });
     }
     
-    res.json({ success: true });
+    res.json({ success: true, userName });
   } catch (error) {
     console.error("Save YClients credentials error:", error);
     res.status(500).json({ error: "Failed to save credentials" });
