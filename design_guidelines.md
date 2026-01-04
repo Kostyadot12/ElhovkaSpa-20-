@@ -1,270 +1,226 @@
-# YClients Booking Dashboard - Design Guidelines
+# YClients AI Dashboard - Design Guidelines (2025-2026)
 
 ## Design Approach
 
-**Selected Approach:** Design System-Based with Material Design principles
-**Justification:** This is a data-intensive dashboard application requiring efficient information display, clear visual hierarchy, and established interaction patterns. Material Design provides excellent frameworks for tables, cards, and data visualization while maintaining accessibility and usability.
+**Selected Approach:** Reference-Based (Modern AI Products)
+**Primary References:** Linear (minimalist data density), Vercel (dark theme sophistication), Perplexity (AI-forward aesthetic)
+**Justification:** Dashboard requires clean data presentation with futuristic AI-product aesthetics. Dark theme with glassmorphism creates modern, focused environment for intensive data work.
 
-**Reference Inspiration:** Modern SaaS dashboards (Linear, Notion, Asana) for their clean data presentation and efficient workflows combined with Material Design's robust component library.
-
-## Core Design Principles
-
-1. **Information Clarity:** Prioritize readability and scannability of booking data
-2. **Efficient Navigation:** Quick access to key features and booking statuses
-3. **Visual Hierarchy:** Clear distinction between primary actions, data, and metadata
-4. **Responsive Data Display:** Seamless experience across desktop and tablet viewports
+**Core Principles:**
+1. **AI-Forward Minimalism:** Clean, spacious layouts with intelligent visual hierarchy
+2. **Depth Through Transparency:** Glassmorphism creates layered, sophisticated interface
+3. **Subtle Energy:** Gradient accents and glow effects suggest AI-powered capabilities
+4. **Effortless Readability:** High-contrast text on dark backgrounds with generous spacing
 
 ---
 
 ## Typography System
 
-### Font Families
-- **Primary:** Inter (headings, UI elements, data tables)
-- **Monospace:** JetBrains Mono (booking IDs, timestamps, reference numbers)
+**Font Families:**
+- Primary: Inter (UI, headings, body)
+- Monospace: JetBrains Mono (IDs, timestamps, code-like elements)
 
-### Typography Scale
-- **Page Titles:** text-3xl, font-semibold (Dashboard views)
-- **Section Headers:** text-xl, font-semibold (Card headers, table sections)
-- **Subsection Headers:** text-lg, font-medium (Filter groups, form labels)
-- **Body Text:** text-base, font-normal (Table data, descriptions)
-- **Small Text:** text-sm, font-normal (Metadata, timestamps, helper text)
-- **Micro Text:** text-xs, font-normal (Status indicators, badges)
+**Typography Scale:**
+- Page Titles: text-3xl, font-bold
+- Section Headers: text-xl, font-semibold  
+- Subsection Headers: text-lg, font-medium
+- Body Text: text-base, font-normal
+- Small Text: text-sm
+- Micro Text: text-xs
 
 ---
 
 ## Layout System
 
-### Spacing Primitives
-**Tailwind units:** 2, 4, 6, 8, 12, 16, 20, 24
+**Spacing Primitives:** Tailwind units 2, 4, 6, 8, 12, 16, 20, 24
 
-**Common Applications:**
-- Component padding: p-4, p-6
-- Card spacing: p-6, p-8
+**Common Patterns:**
+- Component padding: p-6, p-8
+- Card spacing: p-6 internally
 - Section gaps: gap-6, gap-8
-- Margins: mb-6, mt-8, mx-4
-- Table cell padding: px-6 py-4
-- Form field spacing: space-y-4
+- Generous margins: mb-8, mt-12
+- Table cells: px-6 py-4
 
-### Grid System
-- **Dashboard Container:** max-w-7xl mx-auto px-6
-- **Two-Column Layout:** grid grid-cols-12 gap-6
-  - Sidebar: col-span-3 (filters, navigation)
-  - Main Content: col-span-9 (data tables, cards)
-- **Card Grids:** grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6
-
-### Page Structure
+**Dashboard Structure:**
 ```
-├── Navigation Sidebar (fixed, w-64)
-│   ├── Logo/Brand (p-6)
-│   ├── Main Navigation (space-y-2, px-4)
-│   └── User Profile Section (p-6, border-t)
-├── Main Content Area (ml-64, min-h-screen)
-│   ├── Top Bar (sticky top-0, px-8 py-4, border-b)
-│   │   ├── Page Title
-│   │   ├── Action Buttons
-│   │   └── User Menu
-│   └── Content Container (p-8, max-w-7xl)
-│       ├── Filter Section (mb-6)
-│       └── Data Display Area
+├── Sidebar (w-64, glassmorphism, fixed)
+├── Main Area (ml-64)
+│   ├── Top Bar (h-16, backdrop-blur)
+│   └── Content (p-8, max-w-7xl)
 ```
 
 ---
 
 ## Component Library
 
-### 1. Navigation Components
+### Navigation
 
-**Sidebar Navigation**
-- Fixed width: w-64
-- Full height with vertical scroll if needed
-- Navigation items: px-4 py-2, rounded-lg, space-y-1
-- Active state: font-semibold with distinct treatment
-- Icon + label pattern throughout
+**Sidebar:**
+- Glassmorphism background with subtle border
+- Navigation items: px-4 py-2, rounded-lg
+- Active state: gradient background with glow effect
+- Icons with 20px size, paired with labels
+- Subtle dividers between sections (1px opacity-10)
 
-**Top Bar**
-- Height: h-16
-- Breadcrumbs: text-sm with separators
-- Quick actions: Icon buttons (h-10 w-10)
-- Search bar: Prominent placement, max-w-md
+**Top Bar:**
+- Backdrop blur effect, border-bottom
+- Breadcrumbs with gradient separators
+- Search: Glassmorphism input with glow on focus
+- Icon buttons: h-10 w-10, rounded-lg with hover glow
 
-### 2. Data Display Components
+### Data Display
 
-**Booking Table**
-- Full-width with horizontal scroll on smaller screens
-- Header: font-semibold, uppercase tracking-wider, text-xs
-- Row height: min-h-16 for comfortable touch targets
-- Alternating row pattern for scannability
-- Hover states for interactive rows
+**Booking Table:**
+- Transparent background with subtle borders
+- Header: Uppercase text-xs, tracking-wider, gradient underline
+- Rows: Hover state with glassmorphism effect
 - Cell padding: px-6 py-4
-- Columns:
-  - Booking ID (monospace, text-sm)
-  - Client Name (text-base, font-medium)
-  - Service (text-sm, truncate with tooltip)
-  - Staff Member (text-sm with avatar)
-  - Date/Time (text-sm, monospace)
-  - Status (badge component)
-  - Actions (icon buttons)
+- Alternating subtle transparency for scannability
 
-**Booking Card** (Alternative grid view)
-- Rounded borders: rounded-xl
+**Booking Cards:**
+- Glassmorphism: backdrop-blur-xl with gradient borders
+- Rounded: rounded-2xl
 - Padding: p-6
-- Shadow: shadow-sm with hover:shadow-md transition
-- Structure:
-  - Header: Client name + status badge
-  - Meta row: Date, time, duration
-  - Service details with pricing
-  - Staff member with avatar
-  - Footer: Action buttons
+- Hover: Lift effect (shadow + translate-y)
+- Gradient accent on left border for status
+- Structure: Header with badge → Meta grid → Details → Actions
 
-**Status Badges**
-- Pill shape: rounded-full, px-3 py-1
-- Text: text-xs, font-medium, uppercase tracking-wide
-- Statuses:
-  - Confirmed: Solid badge
-  - Attended: Solid badge with checkmark icon
-  - Cancelled: Outline badge
-  - Pending: Soft badge
-  - No-show: Outline badge with warning icon
+**Status Badges:**
+- Glassmorphism pills: rounded-full, px-3 py-1
+- Gradient backgrounds with appropriate opacity
+- Text: text-xs, font-semibold, uppercase
+- Subtle glow effect matching status theme
 
-### 3. Filter Components
+### Input Components
 
-**Filter Panel**
-- Collapsible sidebar or top section
-- Filter groups with clear labels
-- Components:
-  - Date Range Picker: Two input fields with calendar icon
-  - Staff Dropdown: Searchable multi-select
-  - Client Search: Input with search icon, autocomplete
-  - Status Checkboxes: Vertical list with clear all option
-  - Apply/Reset buttons: Primary + Ghost button pair
+**Form Fields:**
+- Glassmorphism background
+- Height: h-12, rounded-lg
+- Border: Subtle gradient on focus
+- Label: text-sm, font-medium, mb-2
+- Floating placeholder animation
 
-**Search Bar**
-- Icon prefix (magnifying glass)
-- Placeholder: "Search bookings, clients, or services..."
-- Height: h-12
-- Rounded: rounded-lg
-- Clear button when populated
-
-### 4. Form Components
-
-**Input Fields**
-- Height: h-12
-- Padding: px-4
-- Border radius: rounded-lg
-- Label above: text-sm, font-medium, mb-2
-- Helper text below: text-xs, mt-1
-
-**Dropdowns/Selects**
-- Match input field styling
-- Chevron icon on right
-- Dropdown menu: shadow-lg, rounded-lg, max-h-60 overflow-auto
-- Options: px-4 py-2 with hover states
-
-**Date Pickers**
-- Input with calendar icon
-- Modal calendar overlay
-- Clear selection button
-- Today shortcut button
-
-**Buttons**
-- Primary: h-10 or h-12, px-6, rounded-lg, font-medium
-- Secondary: Same sizing, outline or ghost variant
+**Buttons:**
+- Primary: Gradient background, font-semibold, h-12, px-6, rounded-lg
+- Secondary: Glassmorphism with gradient border
+- Ghost: Transparent with hover glassmorphism
 - Icon-only: h-10 w-10, rounded-lg
-- Destructive actions: Use semantic styling
+- All buttons include subtle glow on hover
 
-### 5. Feedback Components
+**Dropdowns:**
+- Glassmorphism menu with backdrop-blur
+- Rounded: rounded-xl, shadow-2xl
+- Options: px-4 py-3 with gradient hover
+- Smooth height transitions
 
-**Empty States**
-- Centered layout with icon (96x96)
-- Heading: text-xl, font-semibold
+### Feedback & States
+
+**Statistics Cards:**
+- Grid: grid-cols-4 gap-6
+- Glassmorphism cards with gradient accents
+- Icon in gradient circle (h-14 w-14)
+- Metric: text-4xl, font-bold, gradient text
+- Trend indicator with animated arrows
+
+**Loading States:**
+- Shimmer effect across skeleton screens
+- Gradient spinner for inline loading (24px)
+- Progress bars: Gradient fill, rounded-full, h-1
+
+**Modals:**
+- Backdrop: Dark overlay with blur
+- Modal: Glassmorphism, max-w-2xl, rounded-2xl, p-8
+- Header with gradient text
+- Smooth scale-in animation (200ms)
+
+**Toast Notifications:**
+- Glassmorphism with gradient left border
+- Position: top-right, max-w-sm
+- Slide-in from right (300ms)
+- Auto-dismiss with progress indicator
+
+**Empty States:**
+- Centered gradient icon (120px)
+- Text: text-xl, gradient heading
 - Description: text-base, max-w-md
-- Call-to-action button below
-
-**Loading States**
-- Skeleton screens for tables and cards
-- Spinner for inline loading: 16px or 24px
-- Progress bars for operations: h-1, rounded-full
-
-**Toast Notifications**
-- Position: Fixed top-right
-- Width: max-w-sm
-- Padding: p-4
-- Shadow: shadow-lg
-- Auto-dismiss or closeable
-- Types: Success, Error, Warning, Info with appropriate icons
-
-**Confirmation Modals**
-- Overlay: Darkened backdrop
-- Modal: max-w-md, rounded-xl, p-6
-- Clear title, description, and action buttons
-- Focus trap for accessibility
-
-### 6. Data Visualization
-
-**Statistics Cards** (Dashboard overview)
-- Grid: grid-cols-1 md:grid-cols-2 lg:grid-cols-4
-- Card structure:
-  - Icon in accent circle (h-12 w-12)
-  - Metric value: text-3xl, font-bold
-  - Label: text-sm
-  - Trend indicator: text-xs with icon
-
-**Pagination**
-- Compact design at table bottom
-- Page numbers with previous/next
-- Items per page selector
-- Total count display
+- CTA with gradient button
 
 ---
 
-## Interaction Patterns
+## Visual Effects
 
-### Booking Management Flow
-1. **List View:** Table/card toggle in top-right
-2. **Quick Filters:** Common filters (Today, This Week, Confirmed) as chips
-3. **Detail View:** Side panel or modal on row/card click
-4. **Bulk Actions:** Checkbox column with action bar when selected
+**Glassmorphism Pattern:**
+- Background: Semi-transparent with blur (backdrop-blur-xl)
+- Border: 1px gradient with low opacity
+- Shadow: Subtle depth (shadow-xl)
+- Applied to: Cards, modals, sidebar, inputs, dropdowns
 
-### Responsive Behavior
-- **Desktop (1280px+):** Sidebar + full table view
-- **Tablet (768-1279px):** Collapsible sidebar, card grid preferred over table
-- **Mobile (<768px):** Hidden sidebar (hamburger menu), stacked cards only
+**Gradient Accents:**
+- Primary gradient: Purple-blue diagonal
+- Use on: Active states, borders, CTAs, status indicators
+- Text gradients: For emphasis on metrics, headings
+- Glow effects: Subtle box-shadow with gradient colors
 
-### Accessibility
-- ARIA labels on all interactive elements
-- Keyboard navigation for tables and forms
-- Focus indicators: 2px outline offset
-- Sufficient contrast ratios throughout
-- Screen reader announcements for dynamic updates
+**Depth & Layering:**
+- Cards float above background
+- Hover states lift elements (translate-y-1)
+- Shadows intensify on interaction
+- Overlays use multiple blur layers
 
 ---
 
 ## Animation Guidelines
 
-**Use Sparingly - Functional Only:**
-- Page transitions: None (instant)
-- Modal/dropdown appear: Simple fade-in (150ms)
-- Hover states: Subtle scale or shadow (100ms)
-- Loading states: Smooth spinner rotation
-- Toast slide-in: From top-right (200ms)
+**Purposeful Motion (More than standard dashboards):**
+- Page transitions: Subtle fade (200ms)
+- Modal/dropdown: Scale + fade (250ms, ease-out)
+- Card hover: Lift + glow (200ms)
+- Button interactions: Scale (150ms)
+- Loading: Smooth spinner + shimmer effects
+- Gradient animations: Slow ambient shifts
+- Tab switches: Slide content (300ms)
+- Toast: Slide + fade (300ms)
 
-**Avoid:**
-- Decorative animations
-- Parallax effects
-- Scroll-triggered animations
-- Elaborate transitions
+**Micro-interactions:**
+- Input focus: Border gradient animation
+- Checkbox: Checkmark draw animation
+- Toggle: Smooth slide transition
+- Badge pulse: Subtle breathing for pending states
 
 ---
 
-## Images
+## Images & Assets
 
-**No hero images needed** - This is a dashboard application focused on data and functionality.
+**No Hero Images** - Dashboard application focused on data.
 
-**Avatar Images:**
-- Staff/client avatars: Circular, 32px or 40px diameter
-- Fallback to initials in placeholder when no image
-- Use throughout booking cards and table rows
+**Avatar System:**
+- Circular avatars: 32px or 40px
+- Gradient backgrounds for initials
+- Subtle border with gradient
+- Use in: Table rows, cards, user menus
 
-**Empty State Illustrations:**
-- Simple line-art style icons for empty booking lists
-- Placement: Centered in content area when no data exists
+**Icon Library:**
+- Heroicons via CDN
+- Consistent 20px sizing in UI
+- 24px for emphasized actions
+- Gradient overlays for special states
+
+**Illustrations:**
+- Minimal line-art for empty states
+- Gradient accents on key elements
+- Centered placement with ambient glow
+
+---
+
+## Responsive Behavior
+
+- Desktop (1280px+): Full sidebar, table view
+- Tablet (768-1279px): Collapsible sidebar, card grid
+- Mobile (<768px): Bottom nav, stacked cards
+
+**Accessibility:**
+- High contrast text on dark backgrounds
+- Focus indicators: Gradient outlines (2px)
+- ARIA labels throughout
+- Keyboard navigation fully supported
+- Screen reader announcements for dynamic content
