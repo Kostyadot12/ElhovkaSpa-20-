@@ -85,7 +85,7 @@ function AuthenticatedApp() {
         {isAuthenticated ? <Redirect to="/" /> : <LoginPage />}
       </Route>
       <Route path="/register">
-        {isAuthenticated ? <Redirect to="/" /> : <RegisterPage />}
+        {isAuthenticated ? <Redirect to="/onboarding" /> : <RegisterPage />}
       </Route>
       <Route path="/onboarding">
         {isAuthenticated ? <OnboardingPage /> : <Redirect to="/login" />}
