@@ -18,6 +18,7 @@ import Analytics from "@/pages/analytics";
 import Settings from "@/pages/settings";
 import LoginPage from "@/pages/login";
 import RegisterPage from "@/pages/register";
+import OnboardingPage from "@/pages/onboarding";
 import NotFound from "@/pages/not-found";
 
 function ProtectedRouter() {
@@ -66,7 +67,7 @@ function NotificationsWrapper({ children }: { children: React.ReactNode }) {
 }
 
 function AuthenticatedApp() {
-  const { isAuthenticated, isLoading } = useAuth();
+  const { isAuthenticated, isLoading, user } = useAuth();
 
   if (isLoading) {
     return (
@@ -76,6 +77,8 @@ function AuthenticatedApp() {
     );
   }
 
+  const needsOnboarding = isAuthenticated && user && !user.onboardingComplete;
+
   return (
     <Switch>
       <Route path="/login">
@@ -84,13 +87,18 @@ function AuthenticatedApp() {
       <Route path="/register">
         {isAuthenticated ? <Redirect to="/" /> : <RegisterPage />}
       </Route>
+      <Route path="/onboarding">
+        {isAuthenticated ? <OnboardingPage /> : <Redirect to="/login" />}
+      </Route>
       <Route>
-        {isAuthenticated ? (
+        {!isAuthenticated ? (
+          <Redirect to="/login" />
+        ) : needsOnboarding ? (
+          <Redirect to="/onboarding" />
+        ) : (
           <NotificationsWrapper>
             <AppLayout />
           </NotificationsWrapper>
-        ) : (
-          <Redirect to="/login" />
         )}
       </Route>
     </Switch>

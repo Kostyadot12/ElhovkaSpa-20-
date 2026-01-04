@@ -1,9 +1,10 @@
 import { Router, Request, Response, NextFunction } from "express";
 import { db } from "./db";
-import { users } from "@shared/schema";
+import { users, userYclientsCredentials, userTextbeeCredentials } from "@shared/schema";
 import { eq } from "drizzle-orm";
 import bcrypt from "bcryptjs";
 import crypto from "crypto";
+import { encrypt } from "./encryption";
 
 const router = Router();
 
@@ -164,5 +165,149 @@ export function requireAuth(req: AuthenticatedRequest, res: Response, next: Next
   req.userId = req.session.userId;
   next();
 }
+
+// YClients Credentials endpoints
+router.get("/credentials/yclients", requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const creds = await db.select().from(userYclientsCredentials)
+      .where(eq(userYclientsCredentials.userId, req.userId!));
+    
+    if (creds.length === 0) {
+      return res.json({ isConfigured: false });
+    }
+    
+    const cred = creds[0];
+    res.json({
+      isConfigured: cred.isConfigured,
+      hasPartnerToken: !!cred.partnerTokenEncrypted,
+      hasUserToken: !!cred.userTokenEncrypted,
+      hasLogin: !!cred.loginEncrypted,
+    });
+  } catch (error) {
+    console.error("Get YClients credentials error:", error);
+    res.status(500).json({ error: "Failed to get credentials" });
+  }
+});
+
+router.post("/credentials/yclients", requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const { partnerToken, login, password } = req.body;
+    
+    if (!partnerToken || !login || !password) {
+      return res.status(400).json({ error: "Partner token, login, and password are required" });
+    }
+    
+    // Encrypt credentials
+    const partnerTokenEncrypted = encrypt(partnerToken);
+    const loginEncrypted = encrypt(login);
+    const passwordEncrypted = encrypt(password);
+    
+    // Upsert credentials
+    const existing = await db.select().from(userYclientsCredentials)
+      .where(eq(userYclientsCredentials.userId, req.userId!));
+    
+    if (existing.length > 0) {
+      await db.update(userYclientsCredentials)
+        .set({
+          partnerTokenEncrypted,
+          loginEncrypted,
+          passwordEncrypted,
+          isConfigured: true,
+          updatedAt: new Date(),
+        })
+        .where(eq(userYclientsCredentials.userId, req.userId!));
+    } else {
+      await db.insert(userYclientsCredentials).values({
+        userId: req.userId!,
+        partnerTokenEncrypted,
+        loginEncrypted,
+        passwordEncrypted,
+        isConfigured: true,
+      });
+    }
+    
+    res.json({ success: true });
+  } catch (error) {
+    console.error("Save YClients credentials error:", error);
+    res.status(500).json({ error: "Failed to save credentials" });
+  }
+});
+
+// TextBee Credentials endpoints
+router.get("/credentials/textbee", requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const creds = await db.select().from(userTextbeeCredentials)
+      .where(eq(userTextbeeCredentials.userId, req.userId!));
+    
+    if (creds.length === 0) {
+      return res.json({ isConfigured: false });
+    }
+    
+    const cred = creds[0];
+    res.json({
+      isConfigured: cred.isConfigured,
+      hasApiKey: !!cred.apiKeyEncrypted,
+      hasDeviceId: !!cred.deviceIdEncrypted,
+    });
+  } catch (error) {
+    console.error("Get TextBee credentials error:", error);
+    res.status(500).json({ error: "Failed to get credentials" });
+  }
+});
+
+router.post("/credentials/textbee", requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const { apiKey, deviceId } = req.body;
+    
+    if (!apiKey || !deviceId) {
+      return res.status(400).json({ error: "API key and device ID are required" });
+    }
+    
+    // Encrypt credentials
+    const apiKeyEncrypted = encrypt(apiKey);
+    const deviceIdEncrypted = encrypt(deviceId);
+    
+    // Upsert credentials
+    const existing = await db.select().from(userTextbeeCredentials)
+      .where(eq(userTextbeeCredentials.userId, req.userId!));
+    
+    if (existing.length > 0) {
+      await db.update(userTextbeeCredentials)
+        .set({
+          apiKeyEncrypted,
+          deviceIdEncrypted,
+          isConfigured: true,
+          updatedAt: new Date(),
+        })
+        .where(eq(userTextbeeCredentials.userId, req.userId!));
+    } else {
+      await db.insert(userTextbeeCredentials).values({
+        userId: req.userId!,
+        apiKeyEncrypted,
+        deviceIdEncrypted,
+        isConfigured: true,
+      });
+    }
+    
+    res.json({ success: true });
+  } catch (error) {
+    console.error("Save TextBee credentials error:", error);
+    res.status(500).json({ error: "Failed to save credentials" });
+  }
+});
+
+// Complete onboarding
+router.post("/complete-onboarding", requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    await db.update(users)
+      .set({ onboardingComplete: true, updatedAt: new Date() })
+      .where(eq(users.id, req.userId!));
+    
+    res.json({ success: true });
+  } catch (error) {
+    console.error("Complete onboarding error:", error);
+    res.status(500).json({ error: "Failed to complete onboarding" });
+  }
+});
 
 export const authRouter = router;

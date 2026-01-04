@@ -50,11 +50,15 @@ app.use("/api/auth", authRouter);
 // Protected API routes middleware
 app.use("/api", (req, res, next) => {
   // Skip auth for public endpoints (exact path match for security)
+  // Note: /auth/* endpoints are handled before this middleware via authRouter
   const publicPaths = [
     "/auth/login",
     "/auth/register", 
     "/auth/logout",
     "/auth/me",
+    "/auth/credentials/yclients",
+    "/auth/credentials/textbee",
+    "/auth/complete-onboarding",
     "/health",
     "/textbee/webhook",
   ];
