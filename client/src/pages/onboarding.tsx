@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/lib/auth";
-import { Check, ArrowRight, ArrowLeft, Settings, MessageSquare, Loader2 } from "lucide-react";
+import { Check, ArrowRight, ArrowLeft, Settings, MessageSquare, Loader2, LogOut } from "lucide-react";
 
 interface StepProps {
   onNext: () => void;
@@ -266,6 +266,7 @@ function CompleteStep({ onBack }: { onBack?: () => void }) {
 
 export default function OnboardingPage() {
   const [step, setStep] = useState<number | null>(null);
+  const { logout } = useAuth();
 
   // Check which credentials are already configured
   const { data: yclientsStatus, isLoading: yclientsLoading } = useQuery<{ hasCredentials: boolean }>({
@@ -313,7 +314,18 @@ export default function OnboardingPage() {
   const CurrentStep = steps[step].component;
 
   return (
-    <div className="min-h-screen bg-background flex flex-col items-center justify-center p-4">
+    <div className="min-h-screen bg-background flex flex-col items-center justify-center p-4 relative">
+      <Button
+        variant="ghost"
+        size="sm"
+        onClick={logout}
+        className="absolute top-4 right-4 text-muted-foreground hover:text-destructive"
+        data-testid="button-logout-onboarding"
+      >
+        <LogOut className="h-4 w-4 mr-2" />
+        Выйти
+      </Button>
+      
       <div className="mb-8 text-center">
         <h1 className="text-2xl font-bold" data-testid="text-onboarding-title">
           Настройка системы
