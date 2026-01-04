@@ -1,9 +1,12 @@
 import axios, { AxiosInstance } from "axios";
 import { BookingRecord, YClientsApiResponse, Staff, Service, BookingFilters, getBookingStatus, getPaymentType, calculatePaymentAmount, DashboardStats } from "@shared/schema";
 import { storage } from "./storage";
+import { getUserYClientsCredentials, updateUserToken, DecryptedYClientsCredentials } from "./user-credentials";
 
 const YCLIENTS_API_BASE = "https://api.yclients.com/api/v1";
 const TODAY_CACHE_MINUTES = 10; // Сегодняшние записи кэшируются на 10 минут
+
+const DEFAULT_USER_ID = "default-user-00000000-0000-0000-0000-000000000001";
 
 // Helper: получить диапазон дат для вчерашнего дня в формате YYYY-MM-DD (для YClients API)
 function getYesterdayRange(): { startDate: string; endDate: string; startTimestamp: number; endTimestamp: number } {
@@ -60,16 +63,26 @@ export class YClientsService {
   private companyId: string;
   private login: string;
   private password: string;
+  private userId: string;
+  private isInitialized: boolean = false;
 
-  constructor() {
+  constructor(userId?: string, credentials?: DecryptedYClientsCredentials) {
+    this.userId = userId || DEFAULT_USER_ID;
     this.partnerToken = process.env.YCLIENTS_PARTNER_TOKEN || "";
     this.companyId = process.env.YCLIENTS_COMPANY_ID || "";
-    this.login = process.env.YCLIENTS_LOGIN || "";
-    this.password = process.env.YCLIENTS_PASSWORD || "";
+    
+    if (credentials) {
+      this.login = credentials.login;
+      this.password = credentials.password;
+      this.userToken = credentials.userToken || "";
+      this.isInitialized = !!this.userToken;
+    } else {
+      this.login = process.env.YCLIENTS_LOGIN || "";
+      this.password = process.env.YCLIENTS_PASSWORD || "";
+    }
 
-    if (!this.partnerToken || !this.companyId || !this.login || !this.password) {
-      console.error("YClients credentials not configured");
-      console.error(`Partner Token: ${this.partnerToken ? 'set' : 'missing'}, Company ID: ${this.companyId ? 'set' : 'missing'}, Login: ${this.login ? 'set' : 'missing'}, Password: ${this.password ? 'set' : 'missing'}`);
+    if (!this.partnerToken) {
+      console.error("[YClients] Partner Token not configured");
     }
 
     this.client = axios.create({
@@ -81,12 +94,17 @@ export class YClientsService {
       timeout: 30000,
     });
 
-    // Получаем User Token при инициализации
-    this.initUserToken();
+    if (!this.isInitialized && this.login && this.password) {
+      this.initUserToken();
+    }
   }
 
-  // Получить User Token через API
   private async initUserToken(): Promise<void> {
+    if (!this.login || !this.password) {
+      console.error("[YClients] Login or password missing");
+      return;
+    }
+    
     try {
       const response = await axios.post(
         `${YCLIENTS_API_BASE}/auth`,
@@ -106,13 +124,26 @@ export class YClientsService {
 
       if (response.data.success && response.data.data.user_token) {
         this.userToken = response.data.data.user_token;
-        console.log(`[YClients] User Token obtained successfully for user: ${response.data.data.name}`);
+        this.isInitialized = true;
+        console.log(`[YClients] User Token obtained for user: ${response.data.data.name}`);
+        
+        if (this.userId !== DEFAULT_USER_ID) {
+          await updateUserToken(this.userId, this.userToken);
+        }
       } else {
         console.error("[YClients] Failed to obtain User Token:", response.data);
       }
     } catch (error) {
       console.error("[YClients] Error obtaining User Token:", error);
     }
+  }
+
+  async ensureInitialized(): Promise<boolean> {
+    if (this.isInitialized && this.userToken) {
+      return true;
+    }
+    await this.initUserToken();
+    return this.isInitialized;
   }
 
   // Получить заголовки авторизации
@@ -1337,3 +1368,17 @@ export class YClientsService {
 }
 
 export const yclientsService = new YClientsService();
+
+export async function getYClientsServiceForUser(userId: string): Promise<YClientsService> {
+  const credentials = await getUserYClientsCredentials(userId);
+  
+  if (!credentials) {
+    console.log(`[YClients] No credentials for user ${userId}, using default service`);
+    return yclientsService;
+  }
+  
+  const service = new YClientsService(userId, credentials);
+  await service.ensureInitialized();
+  
+  return service;
+}
