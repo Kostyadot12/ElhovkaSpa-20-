@@ -25,7 +25,14 @@ The application employs a modular, component-based architecture, ensuring a clea
 ### Technical Implementations
 - **Frontend**: React, TypeScript, Tailwind CSS, Shadcn UI, Wouter (routing), TanStack Query (state/caching), date-fns.
 - **Backend**: Express.js, Node.js, PostgreSQL (Neon), Drizzle ORM.
-- **YClients API Integration**: Handles automatic user token acquisition, `Bearer {partner_token}, User {user_token}` authorization, date formatting, and ISO8601 to Unix timestamp conversion. Monetary values are in RUBLES.
+- **YClients API Integration**: Marketplace integration model with server-side Partner Token. Each user provides their YClients login/password during onboarding. System auto-authenticates and stores encrypted `user_token` per user. API authorization format: `Bearer {partner_token}, User {user_token}`. Monetary values are in RUBLES.
+- **Multi-Tenant Architecture**: 
+  - **Server-side Partner Token**: Stored as `YCLIENTS_PARTNER_TOKEN` secret (not user-provided)
+  - **Per-user credentials**: `userYclientsCredentials` table stores encrypted login, password, and user_token per tenant
+  - **Tenant isolation**: `attachYClientsService` middleware injects per-user YClientsService into requests
+  - **getUserService(req)**: Helper function returns user-specific service or throws error if missing
+  - **Default user**: Legacy data migrated to `default-user-00000000-0000-0000-0000-000000000001` using singleton service
+  - **Onboarding flow**: Users enter only YClients login/password; system auto-obtains user_token via API
 - **Data Loading**: Two-stage approach: instant viewing from cache/DB and manual, on-demand loading from API via a "Загрузить с API" button. Backend manages automatic pagination (300 records/page with a 500ms delay). Real-time progress updates via Server-Sent Events (SSE) with buffered parser. Caching uses predicate-based invalidation, data upserted into DB accounting for Moscow Time (UTC+3) offset and batch upserts. **Branch-specific loading**: When a specific branch is selected in the company selector, the "Загрузить с API" button loads data only for that branch using the `/records/{companyId}` endpoint. The `normalizeBookingRecord` method enforces strict data isolation by always overriding the `companyId` field with the target company ID, ensuring no cross-contamination between branches.
 - **Reusable SSE Infrastructure**: Shared `useSalesLoader` hook encapsulates SSE logic for loading sales data, paired with `LoadProgressCard` component for consistent UI.
 - **Caching**: Multi-level strategy: past data from DB with infinite TTL, current day data updated every 10 minutes. Loaded bookings saved to DB, deleted records filtered. Graceful fallback to DB if API is unavailable.

@@ -30,6 +30,20 @@ async function attachYClientsService(req: AuthenticatedRequest, res: Response, n
   next();
 }
 
+function getUserService(req: AuthenticatedRequest): YClientsService {
+  if (req.yclientsService) {
+    return req.yclientsService;
+  }
+  
+  const userId = req.session?.userId || DEFAULT_USER_ID;
+  if (userId === DEFAULT_USER_ID) {
+    return yclientsService;
+  }
+  
+  console.error(`[Security] No YClients service for user ${userId} - middleware not applied?`);
+  throw new Error("YClients credentials not configured");
+}
+
 /**
  * Подставляет макросы в текст шаблона SMS
  * Все макросы заменяются: если данных нет, используются fallback значения
@@ -167,6 +181,27 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // Apply general rate limiter to all API routes (skips polling endpoints)
   app.use("/api", generalLimiter);
   
+  // Apply per-user YClients service middleware to YClients-dependent endpoints
+  // This ensures each authenticated user uses their own credentials
+  const yclientsEndpoints = [
+    "/api/bookings",
+    "/api/sales",
+    "/api/stats",
+    "/api/staff",
+    "/api/services",
+    "/api/companies",
+    "/api/transfers",
+    "/api/cancellations",
+    "/api/confirmations",
+    "/api/clients",
+    "/api/admin-analytics",
+    "/api/goods-transactions",
+  ];
+  
+  yclientsEndpoints.forEach(endpoint => {
+    app.use(endpoint, attachYClientsService);
+  });
+  
   // Получить публичную конфигурацию
   app.get("/api/config", async (req, res) => {
     res.json({
@@ -178,7 +213,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   });
   
   // Загрузить записи за диапазон дат с API (с пагинацией) - SSE для прогресса
-  app.post("/api/bookings/load-range", costlyLimiter, async (req, res) => {
+  app.post("/api/bookings/load-range", costlyLimiter, async (req: AuthenticatedRequest, res) => {
     try {
       const { start_date, end_date, company_id } = req.body;
       
@@ -198,6 +233,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
       // Конвертируем company_id в число если передан
       const companyId = company_id ? parseInt(company_id, 10) : undefined;
+      
+      // Use per-user YClients service
+      const userYclientsService = req.yclientsService || yclientsService;
 
       // Настроим SSE заголовки с отключением буферизации
       res.setHeader('Content-Type', 'text/event-stream');
@@ -209,7 +247,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       res.setHeader('Content-Encoding', 'identity');
       res.flushHeaders();
 
-      console.log(`[API] Starting load for range ${start_date} to ${end_date}, companyId: ${companyId || 'default'}...`);
+      console.log(`[API] Starting load for range ${start_date} to ${end_date}, companyId: ${companyId || 'default'}, userId: ${req.userId || 'default'}...`);
 
       // Callback для отправки прогресса и данных
       const sendProgress = (data: { loaded: number; total: number; percentage: number; currentPage: number; batchRecords?: any[] }) => {
@@ -242,7 +280,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       };
 
       try {
-        const result = await yclientsService.loadBookingsRange(start_date, end_date, sendProgress, companyId);
+        const result = await userYclientsService.loadBookingsRange(start_date, end_date, sendProgress, companyId);
         
         // Отправляем финальное сообщение
         const finalMessage = {
@@ -350,7 +388,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       };
 
       try {
-        const result = await yclientsService.loadBookingsRangeForAllBranches(start_date, end_date, sendProgress);
+        const result = await getUserService(req as AuthenticatedRequest).loadBookingsRangeForAllBranches(start_date, end_date, sendProgress);
         
         // Отправляем финальное сообщение
         const successfulBranches = result.branchResults.filter(b => b.success).length;
@@ -408,7 +446,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }
 
       console.log(`[API TEST] Testing /sale endpoint for ${start_date} to ${end_date}`);
-      const result = await yclientsService.testSaleEndpoint(start_date, end_date);
+      const result = await getUserService(req as AuthenticatedRequest).testSaleEndpoint(start_date, end_date);
       
       res.json(result);
     } catch (error: any) {
@@ -535,7 +573,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
               res.write(`data: ${JSON.stringify(message)}\n\n`);
             };
             
-            const result = await yclientsService.loadSalesRange(start_date, end_date, company.id, sendProgress);
+            const result = await getUserService(req as AuthenticatedRequest).loadSalesRange(start_date, end_date, company.id, sendProgress);
             totalPagesLoaded += result.pagesLoaded;
             totalSalesLoaded += result.totalSales;
             processedCompanies++;
@@ -582,7 +620,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         };
 
         try {
-          const result = await yclientsService.loadSalesRange(start_date, end_date, companyIdNum, sendProgress);
+          const result = await getUserService(req as AuthenticatedRequest).loadSalesRange(start_date, end_date, companyIdNum, sendProgress);
           
           // Отправляем финальное сообщение
           const finalMessage = {
@@ -628,7 +666,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }
 
       console.log(`[API] Starting backfill for ${date}...`);
-      const result = await yclientsService.backfillDate(date);
+      const result = await getUserService(req as AuthenticatedRequest).backfillDate(date);
       
       res.json({
         success: true,
@@ -658,7 +696,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         });
       }
 
-      const status = await yclientsService.checkDateStatus(date as string);
+      const status = await getUserService(req as AuthenticatedRequest).checkDateStatus(date as string);
       res.json({
         success: true,
         ...status,
@@ -678,7 +716,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   app.get("/api/bookings/backfill-yesterday", async (req, res) => {
     try {
       console.log("[API] Starting backfill for yesterday's bookings...");
-      const result = await yclientsService.backfillYesterday();
+      const result = await getUserService(req as AuthenticatedRequest).backfillYesterday();
       res.json({
         success: true,
         pagesLoaded: result.pagesLoaded,
@@ -729,7 +767,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   app.get("/api/bookings/recent", async (req, res) => {
     try {
       const count = req.query.count ? parseInt(req.query.count as string) : 10;
-      const bookings = await yclientsService.getRecentBookings(count);
+      const bookings = await getUserService(req as AuthenticatedRequest).getRecentBookings(count);
       res.json(bookings);
     } catch (error: any) {
       console.error("Error in /api/bookings/recent:", error);
@@ -752,7 +790,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         count: req.query.count ? parseInt(req.query.count as string) : 50,
       };
 
-      const result = await yclientsService.getBookings(filters);
+      const result = await getUserService(req as AuthenticatedRequest).getBookings(filters);
       res.json(result);
     } catch (error: any) {
       console.error("Error in /api/bookings:", error);
@@ -819,7 +857,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         });
       }
 
-      const updatedRecord = await yclientsService.updateRecordAttendance(
+      const updatedRecord = await getUserService(req as AuthenticatedRequest).updateRecordAttendance(
         recordId,
         parseInt(company_id),
         attendance
@@ -865,7 +903,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         });
       }
 
-      const updatedRecord = await yclientsService.rescheduleRecord(
+      const updatedRecord = await getUserService(req as AuthenticatedRequest).rescheduleRecord(
         recordId,
         parseInt(company_id),
         datetime
@@ -887,7 +925,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // Get statistics (apply stricter rate limit as it processes many bookings)
   app.get("/api/stats", costlyLimiter, async (req, res) => {
     try {
-      const stats = await yclientsService.getStats();
+      const stats = await getUserService(req as AuthenticatedRequest).getStats();
       res.json(stats);
     } catch (error: any) {
       console.error("Error in /api/stats:", error);
@@ -928,9 +966,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
       // Параллельно загружаем сотрудников со всех филиалов
       // Создаем пары (company, promise) чтобы правильно связать результаты
+      const userService = getUserService(req as AuthenticatedRequest);
       const staffPromises = companies.map(company => ({
         company,
-        promise: yclientsService.getStaffByCompany(Number(company.id))
+        promise: userService.getStaffByCompany(Number(company.id))
       }));
 
       const staffResponses = await Promise.allSettled(
@@ -989,7 +1028,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // Get services list
   app.get("/api/services", async (req, res) => {
     try {
-      const result = await yclientsService.getServices();
+      const result = await getUserService(req as AuthenticatedRequest).getServices();
       res.json(result);
     } catch (error: any) {
       console.error("Error in /api/services:", error);
@@ -1192,7 +1231,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       // Синхронизируем каждую компанию с обработкой ошибок
       for (const companyId of companyIds) {
         try {
-          const companyData = await yclientsService.getCompanyInfo(companyId);
+          const companyData = await getUserService(req as AuthenticatedRequest).getCompanyInfo(companyId);
           
           if (companyData) {
             // Нормализуем данные для вставки
@@ -2026,6 +2065,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       let actionSuccess = false;
       
       // Execute action based on mapping
+      // Note: This is a background process, using default service for legacy tenant
       if (action === 'confirm') {
         await yclientsService.updateRecordAttendance(
           pendingAction.bookingId,
