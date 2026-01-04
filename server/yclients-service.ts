@@ -1369,16 +1369,25 @@ export class YClientsService {
 
 export const yclientsService = new YClientsService();
 
-export async function getYClientsServiceForUser(userId: string): Promise<YClientsService> {
-  const credentials = await getUserYClientsCredentials(userId);
-  
-  if (!credentials) {
-    console.log(`[YClients] No credentials for user ${userId}, using default service`);
+export async function getYClientsServiceForUser(userId: string): Promise<YClientsService | null> {
+  if (userId === DEFAULT_USER_ID) {
     return yclientsService;
   }
   
+  const credentials = await getUserYClientsCredentials(userId);
+  
+  if (!credentials) {
+    console.log(`[YClients] No credentials for user ${userId}, user needs to complete onboarding`);
+    return null;
+  }
+  
   const service = new YClientsService(userId, credentials);
-  await service.ensureInitialized();
+  const initialized = await service.ensureInitialized();
+  
+  if (!initialized) {
+    console.error(`[YClients] Failed to initialize service for user ${userId}`);
+    return null;
+  }
   
   return service;
 }

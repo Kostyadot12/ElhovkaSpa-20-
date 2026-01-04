@@ -1,10 +1,34 @@
-import type { Express } from "express";
+import type { Express, Request, Response, NextFunction } from "express";
 import { createServer, type Server } from "http";
 import rateLimit from "express-rate-limit";
 import { encrypt, decrypt } from "./encryption";
-import { yclientsService } from "./yclients-service";
+import { yclientsService, getYClientsServiceForUser, YClientsService } from "./yclients-service";
 import { storage } from "./storage";
 import { BookingFilters } from "@shared/schema";
+
+const DEFAULT_USER_ID = "default-user-00000000-0000-0000-0000-000000000001";
+
+interface AuthenticatedRequest extends Request {
+  userId?: string;
+  yclientsService?: YClientsService;
+}
+
+async function attachYClientsService(req: AuthenticatedRequest, res: Response, next: NextFunction) {
+  const userId = req.session?.userId || DEFAULT_USER_ID;
+  
+  const service = await getYClientsServiceForUser(userId);
+  
+  if (!service) {
+    return res.status(403).json({ 
+      error: "YClients credentials not configured", 
+      needsOnboarding: true 
+    });
+  }
+  
+  req.yclientsService = service;
+  req.userId = userId;
+  next();
+}
 
 /**
  * Подставляет макросы в текст шаблона SMS
