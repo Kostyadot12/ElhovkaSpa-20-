@@ -268,17 +268,20 @@ export default function OnboardingPage() {
   const [step, setStep] = useState<number | null>(null);
 
   // Check which credentials are already configured
-  const { data: yclientsStatus } = useQuery<{ hasCredentials: boolean }>({
+  const { data: yclientsStatus, isLoading: yclientsLoading } = useQuery<{ hasCredentials: boolean }>({
     queryKey: ["/api/auth/credentials/yclients"],
   });
   
-  const { data: textbeeStatus } = useQuery<{ hasCredentials: boolean }>({
+  const { data: textbeeStatus, isLoading: textbeeLoading } = useQuery<{ hasCredentials: boolean }>({
     queryKey: ["/api/auth/credentials/textbee"],
   });
+
+  const isLoading = yclientsLoading || textbeeLoading;
 
   // Determine initial step based on configured credentials
   useEffect(() => {
     if (step !== null) return; // Already set
+    if (isLoading) return; // Wait for data
     
     const hasYclients = yclientsStatus?.hasCredentials ?? false;
     const hasTextbee = textbeeStatus?.hasCredentials ?? false;
@@ -290,7 +293,7 @@ export default function OnboardingPage() {
     } else {
       setStep(0); // Start from beginning
     }
-  }, [yclientsStatus, textbeeStatus, step]);
+  }, [yclientsStatus, textbeeStatus, step, isLoading]);
 
   const steps = [
     { title: "YClients", component: YClientsStep },
