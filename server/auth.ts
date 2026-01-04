@@ -194,14 +194,14 @@ router.post("/credentials/yclients", requireAuth, async (req: AuthenticatedReque
     const { login, password } = req.body;
     
     if (!login || !password) {
-      return res.status(400).json({ error: "Login and password are required" });
+      return res.status(400).json({ error: "Введите логин и пароль" });
     }
     
     // Use server-side Partner Token
     const partnerToken = process.env.YCLIENTS_PARTNER_TOKEN;
     if (!partnerToken) {
       console.error("YCLIENTS_PARTNER_TOKEN not configured on server");
-      return res.status(500).json({ error: "Server configuration error" });
+      return res.status(500).json({ error: "Ошибка конфигурации сервера" });
     }
     
     // Authenticate with YClients API to get user token
@@ -223,7 +223,8 @@ router.post("/credentials/yclients", requireAuth, async (req: AuthenticatedReque
       );
       
       if (!authResponse.data.success || !authResponse.data.data?.user_token) {
-        return res.status(401).json({ error: "Invalid YClients credentials" });
+        const apiMessage = authResponse.data.meta?.message;
+        return res.status(401).json({ error: apiMessage || "Неверный логин или пароль YClients" });
       }
       
       userToken = authResponse.data.data.user_token;
@@ -231,7 +232,8 @@ router.post("/credentials/yclients", requireAuth, async (req: AuthenticatedReque
       console.log(`[YClients Auth] User authenticated: ${userName}`);
     } catch (authError: any) {
       console.error("YClients auth error:", authError.response?.data || authError.message);
-      return res.status(401).json({ error: "Failed to authenticate with YClients. Check your credentials." });
+      const apiMessage = authError.response?.data?.meta?.message;
+      return res.status(401).json({ error: apiMessage || "Неверный логин или пароль YClients" });
     }
     
     // Encrypt credentials for storage
