@@ -1,6 +1,9 @@
 import express, { type Request, Response, NextFunction } from "express";
+import session from "express-session";
+import connectPgSimple from "connect-pg-simple";
 import { registerRoutes } from "./routes";
 import { setupVite, serveStatic, log } from "./vite";
+import { authRouter } from "./auth";
 
 const app = express();
 
@@ -18,6 +21,60 @@ app.use(express.json({
   }
 }));
 app.use(express.urlencoded({ extended: false }));
+
+// Session configuration with PostgreSQL store
+const PgSession = connectPgSimple(session);
+const dbUrl = process.env.SHARED_DATABASE_URL || process.env.DATABASE_URL;
+const sessionMiddleware = session({
+  store: new PgSession({
+    conString: dbUrl,
+    tableName: "sessions",
+    createTableIfMissing: true,
+  }),
+  name: "yclients_session",
+  secret: process.env.SESSION_SECRET || "yclients-sms-default-secret-change-in-production",
+  resave: false,
+  saveUninitialized: false,
+  cookie: {
+    secure: process.env.NODE_ENV === "production",
+    httpOnly: true,
+    maxAge: 30 * 24 * 60 * 60 * 1000, // 30 days
+    sameSite: process.env.NODE_ENV === "production" ? "none" : "lax",
+  },
+});
+app.use(sessionMiddleware);
+
+// Auth routes (public)
+app.use("/api/auth", authRouter);
+
+// Protected API routes middleware
+app.use("/api", (req, res, next) => {
+  // Skip auth for public endpoints (exact path match for security)
+  const publicPaths = [
+    "/auth/login",
+    "/auth/register", 
+    "/auth/logout",
+    "/auth/me",
+    "/health",
+    "/textbee/webhook",
+  ];
+  
+  // Check if current path (relative to /api) matches any public path exactly or is a prefix
+  const relativePath = req.path;
+  const isPublic = publicPaths.some(pub => relativePath === pub || relativePath.startsWith(pub + "/"));
+  
+  if (isPublic) {
+    return next();
+  }
+  
+  if (!req.session.userId) {
+    return res.status(401).json({ error: "Authentication required" });
+  }
+  
+  // Attach userId to request for downstream use
+  (req as any).userId = req.session.userId;
+  next();
+});
 
 app.use((req, res, next) => {
   const start = Date.now();
