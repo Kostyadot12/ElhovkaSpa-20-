@@ -1,4 +1,5 @@
-import { Calendar, Settings, CheckCircle2, MessageSquare, ThumbsUp, ArrowRightLeft, Ban, Users, Moon, Sun, PanelLeftClose, BarChart3 } from "lucide-react";
+import { Calendar, Settings, CheckCircle2, MessageSquare, ThumbsUp, ArrowRightLeft, Ban, Users, Moon, Sun, PanelLeftClose, BarChart3, LogOut } from "lucide-react";
+import { useAuth } from "@/lib/auth";
 import {
   Sidebar,
   SidebarContent,
@@ -81,6 +82,20 @@ function ThemeToggleButton() {
   );
 }
 
+function LogoutButton() {
+  const { logout } = useAuth();
+  return (
+    <button
+      onClick={logout}
+      className="h-8 w-8 inline-flex items-center justify-center rounded-md hover-elevate text-muted-foreground hover:text-destructive"
+      data-testid="button-logout"
+      title="Выйти"
+    >
+      <LogOut className="h-4 w-4" />
+    </button>
+  );
+}
+
 export function AppSidebar() {
   const [location] = useLocation();
   const { cancellationsCount, transfersCount } = useNotificationsContext();
@@ -140,15 +155,16 @@ export function AppSidebar() {
         </SidebarGroup>
       </SidebarContent>
       <SidebarFooter className="border-t border-sidebar-border p-2">
-        <div className="flex items-center justify-between px-2">
+        <div className="flex items-center gap-1 px-2">
           <SidebarTriggerButton />
           <ThemeToggleButton />
-          <SidebarMenuButton asChild className="flex-1 ml-2" data-testid="link-settings">
+          <SidebarMenuButton asChild className="flex-1" data-testid="link-settings">
             <Link href="/settings">
               <Settings className="h-4 w-4" />
               <span>Настройки</span>
             </Link>
           </SidebarMenuButton>
+          <LogoutButton />
         </div>
       </SidebarFooter>
     </Sidebar>
