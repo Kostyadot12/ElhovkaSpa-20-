@@ -5,7 +5,8 @@ import { z } from "zod";
 
 // YClients Booking Record Schema
 export const bookings = pgTable("bookings", {
-  id: integer("id").primaryKey(),
+  id: integer("id").primaryKey(), // YClients booking ID (kept as original)
+  userId: varchar("user_id"), // Tenant isolation (nullable for migration)
   companyId: integer("company_id").notNull(),
   staffId: integer("staff_id").notNull(), // Мастер, оказывающий услугу
   createdUserId: integer("created_user_id"), // Администратор, создавший/изменивший запись
@@ -39,7 +40,8 @@ export const bookings = pgTable("bookings", {
 // YClients Goods Transactions (продажи товаров/абонементов)
 export const goodsTransactions = pgTable("goods_transactions", {
   id: serial("id").primaryKey(),
-  transactionId: integer("transaction_id").unique(), // ID из YClients API (nullable, но уникальный)
+  userId: varchar("user_id"), // Tenant isolation (nullable for migration)
+  transactionId: integer("transaction_id").unique(), // ID из YClients API (unique)
   bookingId: integer("booking_id").notNull(),
   staffId: integer("staff_id").notNull(), // Мастер, оказывающий услугу
   masterId: integer("master_id"), // АДМИНИСТРАТОР, который продал товар/абонемент
@@ -86,6 +88,7 @@ export type GoodsTransaction = typeof goodsTransactions.$inferSelect;
 // YClients Sales (фактические продажи товаров/абонементов из /sale endpoint)
 export const sales = pgTable("sales", {
   id: serial("id").primaryKey(),
+  userId: varchar("user_id"), // Tenant isolation (nullable for migration)
   transactionId: integer("transaction_id").notNull().unique(), // ID транзакции из YClients API
   companyId: integer("company_id"), // ID филиала (nullable для совместимости с существующими записями)
   
@@ -130,7 +133,8 @@ export type Sale = typeof sales.$inferSelect;
 
 // YClients Companies (филиалы)
 export const companies = pgTable("companies", {
-  id: integer("id").primaryKey(), // ID компании из YClients
+  id: integer("id").primaryKey(), // ID компании из YClients (kept as original)
+  userId: varchar("user_id"), // Tenant isolation (nullable for migration)
   title: text("title").notNull(), // Полное название
   publicTitle: text("public_title"), // Публичное название (короткое)
   shortTitle: text("short_title"), // Короткое название для UI (например, "Петровка", "Сайкина")
@@ -400,6 +404,7 @@ export function getPaymentTypeLabel(type: PaymentType): string {
 // Clients (локальная сущность для отслеживания клиентов)
 export const clients = pgTable("clients", {
   id: serial("id").primaryKey(),
+  userId: varchar("user_id"), // Tenant isolation (nullable for migration)
   phoneNormalized: varchar("phone_normalized", { length: 20 }).notNull().unique(), // +7XXXXXXXXXX формат
   phoneRaw: text("phone_raw"), // Оригинальный телефон из API
   yclientsClientId: integer("yclients_client_id"), // ID клиента в YClients (nullable)
@@ -431,20 +436,75 @@ export const insertClientSchema = createInsertSchema(clients).omit({
 export type InsertClient = z.infer<typeof insertClientSchema>;
 export type LocalClient = typeof clients.$inferSelect;
 
-// Users (keep for potential future auth)
+// Users (multi-tenant auth)
 export const users = pgTable("users", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
-  username: text("username").notNull().unique(),
-  password: text("password").notNull(),
+  email: text("email").notNull().unique(),
+  passwordHash: text("password_hash").notNull(),
+  name: text("name"), // Display name
+  isActive: boolean("is_active").default(true),
+  onboardingComplete: boolean("onboarding_complete").default(false),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
 });
 
-export const insertUserSchema = createInsertSchema(users).pick({
-  username: true,
-  password: true,
+export const insertUserSchema = createInsertSchema(users).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
 });
 
 export type InsertUser = z.infer<typeof insertUserSchema>;
 export type User = typeof users.$inferSelect;
+
+// User YClients Credentials (encrypted)
+export const userYclientsCredentials = pgTable("user_yclients_credentials", {
+  id: serial("id").primaryKey(),
+  userId: varchar("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  partnerTokenEncrypted: text("partner_token_encrypted"), // Encrypted
+  userTokenEncrypted: text("user_token_encrypted"), // Encrypted
+  loginEncrypted: text("login_encrypted"), // Encrypted
+  passwordEncrypted: text("password_encrypted"), // Encrypted
+  isConfigured: boolean("is_configured").default(false),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+export const insertUserYclientsCredentialsSchema = createInsertSchema(userYclientsCredentials).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+});
+
+export type InsertUserYclientsCredentials = z.infer<typeof insertUserYclientsCredentialsSchema>;
+export type UserYclientsCredentials = typeof userYclientsCredentials.$inferSelect;
+
+// User TextBee Credentials (encrypted)
+export const userTextbeeCredentials = pgTable("user_textbee_credentials", {
+  id: serial("id").primaryKey(),
+  userId: varchar("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  apiKeyEncrypted: text("api_key_encrypted"), // Encrypted
+  deviceIdEncrypted: text("device_id_encrypted"), // Encrypted
+  isConfigured: boolean("is_configured").default(false),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+export const insertUserTextbeeCredentialsSchema = createInsertSchema(userTextbeeCredentials).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+});
+
+export type InsertUserTextbeeCredentials = z.infer<typeof insertUserTextbeeCredentialsSchema>;
+export type UserTextbeeCredentials = typeof userTextbeeCredentials.$inferSelect;
+
+// User Sessions
+export const sessions = pgTable("sessions", {
+  sid: varchar("sid").primaryKey(),
+  sess: jsonb("sess").notNull(),
+  expire: timestamp("expire").notNull(),
+});
 
 // Administrator Analytics Types
 export interface AdminStats {
@@ -478,6 +538,7 @@ export interface AdminAnalyticsResponse {
 // Local Confirmations (когда администратор нажимает кнопку "Подтвердить")
 export const localConfirmations = pgTable("local_confirmations", {
   id: serial("id").primaryKey(),
+  userId: varchar("user_id"), // Tenant isolation (nullable for migration)
   bookingId: integer("booking_id").notNull().unique(),
   companyId: integer("company_id").notNull(),
   confirmedAt: timestamp("confirmed_at").defaultNow().notNull(),
@@ -495,6 +556,7 @@ export type LocalConfirmation = typeof localConfirmations.$inferSelect;
 // SMS Templates
 export const smsTemplates = pgTable("sms_templates", {
   id: serial("id").primaryKey(),
+  userId: varchar("user_id"), // Tenant isolation (nullable for migration)
   name: text("name").notNull(),
   content: text("content").notNull(),
   isActive: boolean("is_active").default(true),
@@ -514,6 +576,7 @@ export type SmsTemplate = typeof smsTemplates.$inferSelect;
 // SMS Messages (sent/received)
 export const smsMessages = pgTable("sms_messages", {
   id: serial("id").primaryKey(),
+  userId: varchar("user_id"), // Tenant isolation (nullable for migration)
   bookingId: integer("booking_id"),
   companyId: integer("company_id"),
   clientId: integer("client_id"),
@@ -556,6 +619,7 @@ export interface SmsActionMapping {
 // SMS Auto-Reply Templates (branch-specific responses)
 export const smsAutoReplyTemplates = pgTable("sms_auto_reply_templates", {
   id: serial("id").primaryKey(),
+  userId: varchar("user_id"), // Tenant isolation (nullable for migration)
   companyId: integer("company_id").notNull(), // Branch/company ID
   action: text("action").notNull(), // 'confirm' | 'transfer' | 'cancel'
   templateId: integer("template_id"), // Reference to sms_templates
@@ -575,6 +639,7 @@ export type SmsAutoReplyTemplate = typeof smsAutoReplyTemplates.$inferSelect;
 // AI Settings (для уникализации SMS)
 export const aiSettings = pgTable("ai_settings", {
   id: serial("id").primaryKey(),
+  userId: varchar("user_id"), // Tenant isolation (nullable for migration)
   provider: text("provider").notNull().default("kimi"), // "kimi" | "openai" | "anthropic"
   model: text("model").notNull().default("kimi-k2"), // Модель ИИ
   baseUrl: text("base_url").notNull().default("https://kimi-k2.ai/api/v1"), // Base URL для API
@@ -598,6 +663,7 @@ export type AiSettings = typeof aiSettings.$inferSelect;
 // AI Uniquify History (история уникализаций)
 export const aiUniquifyHistory = pgTable("ai_uniquify_history", {
   id: serial("id").primaryKey(),
+  userId: varchar("user_id"), // Tenant isolation (nullable for migration)
   originalText: text("original_text").notNull(),
   uniquifiedText: text("uniquified_text").notNull(),
   model: text("model"),
