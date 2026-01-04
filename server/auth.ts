@@ -347,4 +347,39 @@ router.post("/complete-onboarding", requireAuth, async (req: AuthenticatedReques
   }
 });
 
+// Change password
+router.post("/change-password", requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const { currentPassword, newPassword } = req.body;
+    
+    if (!currentPassword || !newPassword) {
+      return res.status(400).json({ error: "Введите текущий и новый пароль" });
+    }
+    
+    if (newPassword.length < 6) {
+      return res.status(400).json({ error: "Пароль должен быть минимум 6 символов" });
+    }
+    
+    const [user] = await db.select().from(users).where(eq(users.id, req.userId!));
+    if (!user) {
+      return res.status(404).json({ error: "Пользователь не найден" });
+    }
+    
+    const isValid = await bcrypt.compare(currentPassword, user.passwordHash);
+    if (!isValid) {
+      return res.status(400).json({ error: "Неверный текущий пароль" });
+    }
+    
+    const newPasswordHash = await bcrypt.hash(newPassword, 10);
+    await db.update(users)
+      .set({ passwordHash: newPasswordHash, updatedAt: new Date() })
+      .where(eq(users.id, req.userId!));
+    
+    res.json({ success: true });
+  } catch (error) {
+    console.error("Change password error:", error);
+    res.status(500).json({ error: "Не удалось изменить пароль" });
+  }
+});
+
 export const authRouter = router;
