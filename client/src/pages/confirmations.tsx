@@ -130,6 +130,18 @@ export default function Confirmations() {
   const autopilotCountdownRef = useRef<NodeJS.Timeout | null>(null);
   const autopilotAbortRef = useRef(false);
   
+  // SMS Напоминания - повторная рассылка тем, кто не ответил
+  const [reminderActive, setReminderActive] = useState(false);
+  const [reminderQueue, setReminderQueue] = useState<BookingRecord[]>([]);
+  const [reminderCurrentIndex, setReminderCurrentIndex] = useState(0);
+  const [reminderCountdown, setReminderCountdown] = useState(0);
+  const [reminderStatus, setReminderStatus] = useState<'idle' | 'sending' | 'waiting' | 'completed' | 'stopped'>('idle');
+  const [reminderLastResult, setReminderLastResult] = useState<{ success: boolean; name: string; error?: string } | null>(null);
+  const reminderTimerRef = useRef<NodeJS.Timeout | null>(null);
+  const reminderCountdownRef = useRef<NodeJS.Timeout | null>(null);
+  const reminderAbortRef = useRef(false);
+  const [reminderCandidatesCount, setReminderCandidatesCount] = useState(0);
+  
   // Состояния для пре-генерации SMS при открытии диалога
   const [isGeneratingMessage, setIsGeneratingMessage] = useState(false);
   const [generationError, setGenerationError] = useState<string | null>(null);
@@ -979,9 +991,220 @@ export default function Confirmations() {
     return () => {
       if (autopilotTimerRef.current) clearTimeout(autopilotTimerRef.current);
       if (autopilotCountdownRef.current) clearInterval(autopilotCountdownRef.current);
+      if (reminderTimerRef.current) clearTimeout(reminderTimerRef.current);
+      if (reminderCountdownRef.current) clearInterval(reminderCountdownRef.current);
     };
   }, []);
   // ========== КОНЕЦ АВТОПИЛОТА ==========
+
+  // ========== НАПОМИНАНИЯ (Reminder) ==========
+  // Отправка одного напоминания
+  const executeReminderSend = async (booking: BookingRecord, retryCount = 0): Promise<{ success: boolean; error?: string }> => {
+    const MAX_RETRIES = 3;
+    const RETRY_DELAY = 5000;
+    
+    const clientPhone = booking.client?.phone || booking.clients?.[0]?.phone;
+    const clientName = booking.client?.name || booking.clients?.[0]?.name;
+    const clientId = booking.client?.id || booking.clients?.[0]?.id;
+    
+    if (!clientPhone) {
+      return { success: false, error: 'Нет телефона' };
+    }
+    
+    // Ищем шаблон напоминания
+    const templatesData = queryClient.getQueryData<{ success: boolean; data: SmsTemplate[] }>(['/api/sms/templates']);
+    const reminderTemplate = templatesData?.data?.find(t => t.templateType === "reminder" || t.name === "Напоминание о записи");
+    
+    if (!reminderTemplate) {
+      return { success: false, error: 'Шаблон напоминания не найден' };
+    }
+    
+    try {
+      // Step 1: AI уникализация
+      const uniquifyResponse = await apiRequest('POST', '/api/ai/uniquify-template', {
+        template: reminderTemplate.content,
+        preserveDigitBlock: true,
+      });
+      
+      if (!uniquifyResponse.ok && uniquifyResponse.status === 429) {
+        if (retryCount < MAX_RETRIES) {
+          console.log(`[Reminder] Rate limited (429), retrying in ${RETRY_DELAY/1000}s...`);
+          await new Promise(resolve => setTimeout(resolve, RETRY_DELAY));
+          return executeReminderSend(booking, retryCount + 1);
+        }
+        return { success: false, error: 'Превышен лимит запросов' };
+      }
+      
+      const uniquifyResult = await uniquifyResponse.json();
+      
+      if (!uniquifyResult.success || !uniquifyResult.data?.uniquified) {
+        return { success: false, error: uniquifyResult.message || 'Ошибка AI уникализации' };
+      }
+      
+      // Step 2: Подстановка макросов
+      const message = substituteMacros(uniquifyResult.data.uniquified, booking);
+      
+      // Step 3: Отправка SMS с purpose=reminder
+      const actionMappings = { "1": "confirm", "2": "transfer", "3": "cancel" };
+      const response = await apiRequest('POST', '/api/sms/send', {
+        phone: clientPhone,
+        message,
+        bookingId: booking.id,
+        companyId: booking.company_id,
+        clientId,
+        clientName,
+        actionMappings,
+        skipUniquify: true,
+        messagePurpose: 'reminder', // Помечаем как напоминание
+      });
+      
+      if (!response.ok && response.status === 429) {
+        if (retryCount < MAX_RETRIES) {
+          console.log(`[Reminder] Rate limited on send (429), retrying...`);
+          await new Promise(resolve => setTimeout(resolve, RETRY_DELAY));
+          return executeReminderSend(booking, retryCount + 1);
+        }
+        return { success: false, error: 'Превышен лимит запросов' };
+      }
+      
+      const result = await response.json();
+      
+      if (result.success) {
+        queryClient.invalidateQueries({ queryKey: ['/api/sms/booking-status'] });
+        return { success: true };
+      } else {
+        return { success: false, error: result.error || 'Ошибка отправки' };
+      }
+    } catch (error: any) {
+      if (error.message?.includes('429') && retryCount < MAX_RETRIES) {
+        await new Promise(resolve => setTimeout(resolve, RETRY_DELAY));
+        return executeReminderSend(booking, retryCount + 1);
+      }
+      return { success: false, error: error.message || 'Ошибка' };
+    }
+  };
+
+  // Запуск напоминаний (bookings передаётся как параметр чтобы избежать hoisting проблемы)
+  // Создаём snapshot очереди в момент запуска чтобы изменения displayBookings не влияли на процесс
+  const startReminderWithBookings = async (bookingsToProcess: BookingRecord[]) => {
+    const waitingWithSms = bookingsToProcess.filter(b => {
+      const status = getBookingStatus(b);
+      if (status !== 'waiting') return false;
+      
+      const phone = b.client?.phone || b.clients?.[0]?.phone;
+      if (!phone) return false;
+      
+      const smsStatus = smsStatusMap[b.id];
+      if (!smsStatus || smsStatus.status !== 'sent') return false;
+      
+      // Исключаем клиентов, которые уже ответили
+      const clientResponse = clientResponsesMap[b.id];
+      if (clientResponse) return false;
+      
+      return true;
+    });
+    
+    if (waitingWithSms.length === 0) {
+      toast({
+        title: "Нет записей для напоминания",
+        description: "Все клиенты уже ответили или SMS ещё не отправлялось",
+        variant: "destructive",
+      });
+      return;
+    }
+    
+    setReminderQueue(waitingWithSms);
+    setReminderCurrentIndex(0);
+    setReminderActive(true);
+    setReminderStatus('sending');
+    setReminderLastResult(null);
+    reminderAbortRef.current = false;
+    
+    processNextReminderItem(waitingWithSms, 0);
+  };
+
+  // Остановка напоминаний
+  const stopReminder = () => {
+    reminderAbortRef.current = true;
+    if (reminderTimerRef.current) {
+      clearTimeout(reminderTimerRef.current);
+      reminderTimerRef.current = null;
+    }
+    if (reminderCountdownRef.current) {
+      clearInterval(reminderCountdownRef.current);
+      reminderCountdownRef.current = null;
+    }
+    setReminderStatus('stopped');
+    setReminderActive(false);
+    setReminderCountdown(0);
+  };
+
+  // Обработка следующего напоминания
+  const processNextReminderItem = async (queue: BookingRecord[], index: number) => {
+    if (reminderAbortRef.current || index >= queue.length) {
+      if (index >= queue.length) {
+        setReminderStatus('completed');
+        toast({
+          title: "Напоминания отправлены",
+          description: `Отправлено ${queue.length} напоминаний`,
+        });
+      }
+      setReminderActive(false);
+      return;
+    }
+    
+    const booking = queue[index];
+    const clientName = booking.client?.name || booking.clients?.[0]?.name || 'Клиент';
+    
+    setReminderCurrentIndex(index);
+    setReminderStatus('sending');
+    
+    const result = await executeReminderSend(booking);
+    
+    setReminderLastResult({
+      success: result.success,
+      name: clientName,
+      error: result.error,
+    });
+    
+    if (reminderAbortRef.current) return;
+    
+    if (index + 1 < queue.length) {
+      const delay = Math.floor(Math.random() * (120 - 10 + 1)) + 10;
+      setReminderStatus('waiting');
+      setReminderCountdown(delay);
+      
+      reminderCountdownRef.current = setInterval(() => {
+        setReminderCountdown(prev => {
+          if (prev <= 1) {
+            if (reminderCountdownRef.current) {
+              clearInterval(reminderCountdownRef.current);
+              reminderCountdownRef.current = null;
+            }
+            return 0;
+          }
+          return prev - 1;
+        });
+      }, 1000);
+      
+      reminderTimerRef.current = setTimeout(() => {
+        if (reminderCountdownRef.current) {
+          clearInterval(reminderCountdownRef.current);
+          reminderCountdownRef.current = null;
+        }
+        processNextReminderItem(queue, index + 1);
+      }, delay * 1000);
+    } else {
+      setReminderStatus('completed');
+      setReminderActive(false);
+      toast({
+        title: "Напоминания завершены",
+        description: `Все ${queue.length} напоминаний отправлены`,
+      });
+    }
+  };
+
+  // ========== КОНЕЦ НАПОМИНАНИЙ ==========
 
   const [loadProgress, setLoadProgress] = useState<{
     loaded: number;
@@ -1251,6 +1474,25 @@ export default function Confirmations() {
     return result;
   }, [isStreaming, streamingBookings, sortedBookings, showOnlyWithoutSms, smsStatusMap]);
 
+  // Подсчёт кандидатов для напоминаний (после определения displayBookings)
+  // Кандидаты: статус waiting, SMS отправлена, клиент НЕ ответил (нет в clientResponsesMap)
+  useEffect(() => {
+    if (!displayBookings) return; // Guard для защиты от undefined
+    const count = displayBookings.filter(b => {
+      const status = getBookingStatus(b);
+      if (status !== 'waiting') return false;
+      const phone = b.client?.phone || b.clients?.[0]?.phone;
+      if (!phone) return false;
+      const smsStatus = smsStatusMap[b.id];
+      if (!smsStatus || smsStatus.status !== 'sent') return false;
+      // Исключаем клиентов, которые уже ответили
+      const clientResponse = clientResponsesMap[b.id];
+      if (clientResponse) return false; // Уже получили ответ
+      return true;
+    }).length;
+    setReminderCandidatesCount(count);
+  }, [displayBookings, smsStatusMap, clientResponsesMap]);
+
   const handleConfirmBooking = (booking: BookingRecord, e: React.MouseEvent) => {
     e.stopPropagation();
     confirmBookingMutation.mutate({
@@ -1374,12 +1616,23 @@ export default function Confirmations() {
 
         <Button
           onClick={startAutopilot}
-          disabled={autopilotActive || displayBookings.length === 0}
+          disabled={autopilotActive || reminderActive || displayBookings.length === 0}
           variant="default"
           data-testid="button-autopilot-start"
         >
           <Send className="mr-2 h-4 w-4" />
           Автопилот ({displayBookings.filter(b => b.client?.phone || b.clients?.[0]?.phone).length})
+        </Button>
+
+        <Button
+          onClick={() => startReminderWithBookings(displayBookings)}
+          disabled={autopilotActive || reminderActive || reminderCandidatesCount === 0}
+          variant="outline"
+          data-testid="button-reminder-start"
+          title="Повторная отправка тем, кто не ответил на первое SMS"
+        >
+          <RefreshCw className="mr-2 h-4 w-4" />
+          Напомнить ({reminderCandidatesCount})
         </Button>
 
         <Badge variant="secondary" className="text-sm" data-testid="badge-total-records">
@@ -1461,6 +1714,87 @@ export default function Confirmations() {
                 {autopilotLastResult.success 
                   ? `SMS отправлена: ${autopilotLastResult.name}`
                   : `Ошибка для ${autopilotLastResult.name}: ${autopilotLastResult.error}`
+                }
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      )}
+
+      {/* Панель напоминаний */}
+      {(reminderActive || reminderStatus === 'completed' || reminderStatus === 'stopped') && (
+        <Card className={cn(
+          "border-2",
+          reminderStatus === 'sending' && "border-purple-500 bg-purple-50 dark:bg-purple-950/30",
+          reminderStatus === 'waiting' && "border-orange-500 bg-orange-50 dark:bg-orange-950/30",
+          reminderStatus === 'completed' && "border-green-500 bg-green-50 dark:bg-green-950/30",
+          reminderStatus === 'stopped' && "border-red-500 bg-red-50 dark:bg-red-950/30"
+        )} data-testid="card-reminder">
+          <CardContent className="p-4">
+            <div className="flex items-center justify-between mb-3">
+              <div className="flex items-center gap-3">
+                {reminderStatus === 'sending' && (
+                  <RefreshCw className="h-5 w-5 animate-spin text-purple-600" />
+                )}
+                {reminderStatus === 'waiting' && (
+                  <Clock className="h-5 w-5 text-orange-600" />
+                )}
+                {reminderStatus === 'completed' && (
+                  <CheckCircle2 className="h-5 w-5 text-green-600" />
+                )}
+                {reminderStatus === 'stopped' && (
+                  <XCircle className="h-5 w-5 text-red-600" />
+                )}
+                <div>
+                  <span className="font-semibold">
+                    {reminderStatus === 'sending' && 'Отправка напоминания...'}
+                    {reminderStatus === 'waiting' && `Ожидание ${reminderCountdown} сек`}
+                    {reminderStatus === 'completed' && 'Напоминания завершены'}
+                    {reminderStatus === 'stopped' && 'Напоминания остановлены'}
+                  </span>
+                  <span className="text-sm text-muted-foreground ml-2">
+                    {reminderCurrentIndex + 1} из {reminderQueue.length}
+                  </span>
+                </div>
+              </div>
+              
+              {reminderActive && (
+                <Button
+                  variant="destructive"
+                  size="sm"
+                  onClick={stopReminder}
+                  data-testid="button-reminder-stop"
+                >
+                  <Ban className="mr-2 h-4 w-4" />
+                  Остановить
+                </Button>
+              )}
+              
+              {!reminderActive && (reminderStatus === 'completed' || reminderStatus === 'stopped') && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setReminderStatus('idle')}
+                  data-testid="button-reminder-close"
+                >
+                  <X className="h-4 w-4" />
+                </Button>
+              )}
+            </div>
+            
+            <Progress 
+              value={(reminderCurrentIndex + 1) / reminderQueue.length * 100} 
+              className="h-2 mb-3"
+            />
+            
+            {reminderLastResult && (
+              <div className={cn(
+                "text-sm p-2 rounded",
+                reminderLastResult.success ? "bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-400" : "bg-red-100 dark:bg-red-900/30 text-red-700 dark:text-red-400"
+              )}>
+                {reminderLastResult.success 
+                  ? `Напоминание отправлено: ${reminderLastResult.name}`
+                  : `Ошибка для ${reminderLastResult.name}: ${reminderLastResult.error}`
                 }
               </div>
             )}

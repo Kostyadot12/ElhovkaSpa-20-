@@ -1644,7 +1644,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // Send SMS via TextBee API
   app.post("/api/sms/send", async (req, res) => {
     try {
-      const { phone, message, bookingId, clientId, clientName, companyId, actionMappings, skipUniquify } = req.body;
+      const { phone, message, bookingId, clientId, clientName, companyId, actionMappings, skipUniquify, messagePurpose } = req.body;
       
       if (!phone || !message) {
         return res.status(400).json({ success: false, message: "Phone and message are required" });
@@ -1776,6 +1776,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
           textbeeMessageId: `test_${Date.now()}`,
           actionMappings: hasActions ? JSON.stringify(actionMappings) : null,
           isActionPending: hasActions,
+          messagePurpose: messagePurpose || 'primary',
         });
 
         console.log(`[TEST MODE] SMS saved (API not configured):`);
@@ -1834,6 +1835,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         textbeeMessageId: textbeeResult.data?.messageId || textbeeResult.messageId || null,
         actionMappings: hasActions ? JSON.stringify(actionMappings) : null,
         isActionPending: hasActions,
+        messagePurpose: messagePurpose || 'primary',
       });
 
       res.json({ 
