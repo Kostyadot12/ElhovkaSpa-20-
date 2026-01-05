@@ -108,10 +108,15 @@ export interface IStorage {
   
   // SMS Template methods
   getSmsTemplates(): Promise<SmsTemplate[]>;
+  getSmsTemplatesByType(templateType: string): Promise<SmsTemplate[]>;
   getSmsTemplateById(id: number): Promise<SmsTemplate | undefined>;
   createSmsTemplate(data: InsertSmsTemplate): Promise<SmsTemplate>;
   updateSmsTemplate(id: number, data: Partial<InsertSmsTemplate>): Promise<SmsTemplate | undefined>;
   deleteSmsTemplate(id: number): Promise<void>;
+  
+  // Reminder-specific SMS methods
+  getBookingsWithPrimarySmsButNoResponse(bookingIds: number[]): Promise<number[]>;
+  hasReminderBeenSent(bookingId: number): Promise<boolean>;
   
   // SMS Message methods
   getSmsMessages(filters?: { phone?: string; direction?: string }): Promise<SmsMessage[]>;
@@ -953,6 +958,12 @@ export class DbStorage implements IStorage {
     return db.select().from(smsTemplates).orderBy(smsTemplates.createdAt);
   }
 
+  async getSmsTemplatesByType(templateType: string): Promise<SmsTemplate[]> {
+    return db.select().from(smsTemplates)
+      .where(eq(smsTemplates.templateType, templateType))
+      .orderBy(smsTemplates.createdAt);
+  }
+
   async getSmsTemplateById(id: number): Promise<SmsTemplate | undefined> {
     const result = await db.select().from(smsTemplates).where(eq(smsTemplates.id, id)).limit(1);
     return result[0];
@@ -973,6 +984,49 @@ export class DbStorage implements IStorage {
 
   async deleteSmsTemplate(id: number): Promise<void> {
     await db.delete(smsTemplates).where(eq(smsTemplates.id, id));
+  }
+
+  // Get bookings that received primary SMS but haven't responded yet
+  async getBookingsWithPrimarySmsButNoResponse(bookingIds: number[]): Promise<number[]> {
+    if (bookingIds.length === 0) return [];
+    
+    // Find bookings where:
+    // 1. We sent an outgoing primary SMS
+    // 2. No incoming response was received for that booking
+    // 3. No reminder has been sent yet
+    const result = await db.execute(sql`
+      SELECT DISTINCT s.booking_id
+      FROM sms_messages s
+      WHERE s.booking_id = ANY(${bookingIds})
+        AND s.direction = 'outgoing'
+        AND (s.message_purpose = 'primary' OR s.message_purpose IS NULL)
+        AND s.status IN ('sent', 'delivered')
+        AND s.client_response IS NULL
+        AND NOT EXISTS (
+          SELECT 1 FROM sms_messages r 
+          WHERE r.booking_id = s.booking_id 
+            AND r.message_purpose = 'reminder'
+            AND r.direction = 'outgoing'
+        )
+    `);
+    
+    return (result.rows as any[]).map(row => row.booking_id);
+  }
+
+  // Check if reminder has already been sent for a booking
+  async hasReminderBeenSent(bookingId: number): Promise<boolean> {
+    const result = await db.select()
+      .from(smsMessages)
+      .where(
+        and(
+          eq(smsMessages.bookingId, bookingId),
+          eq(smsMessages.direction, 'outgoing'),
+          eq(smsMessages.messagePurpose, 'reminder')
+        )
+      )
+      .limit(1);
+    
+    return result.length > 0;
   }
 
   // SMS Message methods

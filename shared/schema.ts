@@ -560,9 +560,13 @@ export const smsTemplates = pgTable("sms_templates", {
   name: text("name").notNull(),
   content: text("content").notNull(),
   isActive: boolean("is_active").default(true),
+  templateType: text("template_type").default("confirmation"), // 'confirmation' | 'reminder' | 'auto_reply'
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 });
+
+// Template types
+export type SmsTemplateType = 'confirmation' | 'reminder' | 'auto_reply';
 
 export const insertSmsTemplateSchema = createInsertSchema(smsTemplates).omit({
   id: true,
@@ -594,8 +598,12 @@ export const smsMessages = pgTable("sms_messages", {
   transferIgnored: boolean("transfer_ignored").default(false), // Transfer marked as handled/ignored
   cancelIgnored: boolean("cancel_ignored").default(false), // Cancel marked as handled/ignored
   chatRead: boolean("chat_read").default(false), // Chat marked as read by operator
+  messagePurpose: text("message_purpose").default("primary"), // 'primary' | 'reminder' | 'manual' | 'auto_reply'
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
+
+// Message purpose types
+export type SmsPurpose = 'primary' | 'reminder' | 'manual' | 'auto_reply';
 
 export const insertSmsMessageSchema = createInsertSchema(smsMessages).omit({
   id: true,
