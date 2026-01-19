@@ -2,92 +2,103 @@
 @tailwind components;
 @tailwind utilities;
 
-/* LIGHT MODE */
+/* LIGHT MODE - CloudCash Financial Dashboard Style */
 :root {
-  --button-outline: rgba(0,0,0, .10);
-  --badge-outline: rgba(0,0,0, .05);
+  --button-outline: rgba(59, 130, 246, .15);
+  --badge-outline: rgba(59, 130, 246, .08);
 
   /* Automatic computation of border around primary / danger buttons */
   --opaque-button-border-intensity: -8; /* In terms of percentages */
 
   /* Backgrounds applied on top of other backgrounds when hovered/active */
-  --elevate-1: rgba(0,0,0, .03);
-  --elevate-2: rgba(0,0,0, .08);
+  --elevate-1: rgba(59, 130, 246, .04);
+  --elevate-2: rgba(59, 130, 246, .10);
 
-  --background: 0 0% 100%;
+  /* Warm cream background like cloudcash */
+  --background: 40 33% 96%;
 
-  --foreground: 220 13% 13%;
+  --foreground: 220 20% 20%;
 
-  --border: 220 13% 91%;
+  --border: 40 20% 88%;
 
-  --card: 220 13% 98%;
+  /* Pure white cards with soft shadows */
+  --card: 0 0% 100%;
 
-  --card-foreground: 220 13% 13%;
+  --card-foreground: 220 20% 20%;
 
-  --card-border: 220 13% 93%;
+  --card-border: 40 15% 90%;
 
-  --sidebar: 220 13% 96%;
+  /* Light sidebar */
+  --sidebar: 0 0% 100%;
 
-  --sidebar-foreground: 220 13% 13%;
+  --sidebar-foreground: 220 20% 25%;
 
-  --sidebar-border: 220 13% 90%;
+  --sidebar-border: 40 15% 90%;
 
+  /* Blue primary for sidebar active state */
   --sidebar-primary: 217 91% 60%;
 
   --sidebar-primary-foreground: 0 0% 100%;
 
-  --sidebar-accent: 220 13% 91%;
+  /* Light blue accent for sidebar hover */
+  --sidebar-accent: 217 91% 96%;
 
-  --sidebar-accent-foreground: 220 13% 13%;
+  --sidebar-accent-foreground: 217 91% 45%;
 
   --sidebar-ring: 217 91% 60%;
 
-  --popover: 220 13% 94%;
+  --popover: 0 0% 100%;
 
-  --popover-foreground: 220 13% 13%;
+  --popover-foreground: 220 20% 20%;
 
-  --popover-border: 220 13% 89%;
+  --popover-border: 40 15% 88%;
 
+  /* Blue primary */
   --primary: 217 91% 60%;
 
   --primary-foreground: 0 0% 100%;
 
-  --secondary: 220 13% 89%;
+  --secondary: 40 20% 92%;
 
-  --secondary-foreground: 220 13% 13%;
+  --secondary-foreground: 220 20% 25%;
 
-  --muted: 220 14% 92%;
+  --muted: 40 15% 94%;
 
-  --muted-foreground: 220 13% 38%;
+  --muted-foreground: 220 15% 45%;
 
-  --accent: 220 15% 90%;
+  /* Blue-tinted accent */
+  --accent: 217 50% 95%;
 
-  --accent-foreground: 220 13% 13%;
+  --accent-foreground: 217 91% 45%;
 
   --destructive: 0 84% 60%;
 
   --destructive-foreground: 0 0% 100%;
 
-  --input: 220 13% 82%;
+  /* Orange/coral for important actions (like cloudcash CTA) */
+  --warning: 24 95% 53%;
+  --warning-foreground: 0 0% 100%;
+
+  --input: 40 15% 85%;
   --ring: 217 91% 60%;
   --chart-1: 217 91% 60%;
-  --chart-2: 142 76% 36%;
-  --chart-3: 262 83% 58%;
-  --chart-4: 38 92% 50%;
+  --chart-2: 142 76% 42%;
+  --chart-3: 24 95% 53%;
+  --chart-4: 280 75% 55%;
   --chart-5: 340 82% 52%;
 
   --font-sans: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   --font-serif: Georgia, serif;
   --font-mono: "JetBrains Mono", "Fira Code", Menlo, monospace;
-  --radius: .5rem; /* 8px */
-  --shadow-2xs: 0px 1px 2px 0px hsl(220 13% 13% / 0.05);
-  --shadow-xs: 0px 1px 3px 0px hsl(220 13% 13% / 0.10);
-  --shadow-sm: 0px 2px 4px -1px hsl(220 13% 13% / 0.06), 0px 1px 2px -1px hsl(220 13% 13% / 0.10);
-  --shadow: 0px 4px 6px -1px hsl(220 13% 13% / 0.10), 0px 2px 4px -2px hsl(220 13% 13% / 0.10);
-  --shadow-md: 0px 6px 8px -2px hsl(220 13% 13% / 0.10), 0px 4px 6px -2px hsl(220 13% 13% / 0.10);
-  --shadow-lg: 0px 10px 15px -3px hsl(220 13% 13% / 0.10), 0px 4px 6px -4px hsl(220 13% 13% / 0.10);
-  --shadow-xl: 0px 20px 25px -5px hsl(220 13% 13% / 0.10), 0px 8px 10px -6px hsl(220 13% 13% / 0.10);
-  --shadow-2xl: 0px 25px 50px -12px hsl(220 13% 13% / 0.25);
+  --radius: 1rem; /* 16px - larger like cloudcash */
+  --shadow-2xs: 0px 1px 2px 0px hsl(220 20% 20% / 0.03);
+  --shadow-xs: 0px 1px 3px 0px hsl(220 20% 20% / 0.06);
+  --shadow-sm: 0px 2px 8px -2px hsl(220 20% 20% / 0.08), 0px 1px 4px -2px hsl(220 20% 20% / 0.06);
+  --shadow: 0px 4px 12px -2px hsl(220 20% 20% / 0.08), 0px 2px 6px -2px hsl(220 20% 20% / 0.06);
+  --shadow-md: 0px 8px 16px -4px hsl(220 20% 20% / 0.10), 0px 4px 8px -4px hsl(220 20% 20% / 0.08);
+  --shadow-lg: 0px 12px 24px -6px hsl(220 20% 20% / 0.12), 0px 6px 12px -6px hsl(220 20% 20% / 0.08);
+  --shadow-xl: 0px 20px 40px -8px hsl(220 20% 20% / 0.15), 0px 10px 16px -8px hsl(220 20% 20% / 0.10);
+  --shadow-2xl: 0px 30px 60px -12px hsl(220 20% 20% / 0.20);
   --tracking-normal: 0em;
   --spacing: 0.25rem;
 
