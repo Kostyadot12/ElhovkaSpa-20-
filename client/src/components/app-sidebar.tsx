@@ -110,8 +110,8 @@ export function AppSidebar() {
     <Sidebar>
       <SidebarHeader className="border-b border-sidebar-border p-6">
         <div className="flex items-center gap-3">
-          <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-primary to-primary/80 text-primary-foreground shadow-lg dark:glow-primary-sm">
-            <Calendar className="h-6 w-6" />
+          <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-primary text-primary-foreground dark:glow-primary-sm">
+            <Calendar className="h-5 w-5" />
           </div>
           <div>
             <h2 className="text-lg font-bold text-foreground dark:gradient-text">YClients AI</h2>

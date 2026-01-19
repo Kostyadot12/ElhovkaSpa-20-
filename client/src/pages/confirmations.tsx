@@ -1829,43 +1829,43 @@ export default function Confirmations() {
       )}
 
       <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-5">
-        <Card className="shadow-md" data-testid="card-stat-total">
+        <Card data-testid="card-stat-total">
           <CardContent className="p-6">
             <div className="flex items-center gap-4">
-              <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-primary/10 dark:bg-primary/20">
+              <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-primary/10 dark:bg-primary/20">
                 <Calendar className="h-6 w-6 text-primary" />
               </div>
               <div>
                 <p className="text-sm text-muted-foreground font-medium">Всего записей</p>
-                <p className="text-3xl font-bold text-foreground">{stats.total}</p>
+                <p className="text-3xl font-bold text-foreground" data-testid="text-stat-total-value">{stats.total}</p>
               </div>
             </div>
           </CardContent>
         </Card>
 
-        <Card className="shadow-md" data-testid="card-stat-waiting">
+        <Card data-testid="card-stat-waiting">
           <CardContent className="p-6">
             <div className="flex items-center gap-4">
-              <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-yellow-100 dark:bg-yellow-500/20">
+              <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-yellow-100 dark:bg-yellow-500/20">
                 <AlertCircle className="h-6 w-6 text-yellow-600 dark:text-yellow-400" />
               </div>
               <div>
                 <p className="text-sm text-muted-foreground font-medium">Ожидают</p>
-                <p className="text-3xl font-bold text-yellow-600 dark:text-yellow-400">{stats.waiting}</p>
+                <p className="text-3xl font-bold text-yellow-600 dark:text-yellow-400" data-testid="text-stat-waiting-value">{stats.waiting}</p>
               </div>
             </div>
           </CardContent>
         </Card>
 
-        <Card className="shadow-md" data-testid="card-stat-confirmed">
+        <Card data-testid="card-stat-confirmed">
           <CardContent className="p-6">
             <div className="flex items-center gap-4">
-              <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-green-100 dark:bg-green-500/20">
+              <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-green-100 dark:bg-green-500/20">
                 <CheckCircle2 className="h-6 w-6 text-green-600 dark:text-green-400" />
               </div>
               <div>
                 <p className="text-sm text-muted-foreground font-medium">Подтверждено</p>
-                <p className="text-3xl font-bold text-green-600 dark:text-green-400">{confirmedTotal}</p>
+                <p className="text-3xl font-bold text-green-600 dark:text-green-400" data-testid="text-stat-confirmed-value">{confirmedTotal}</p>
                 <p className="text-xs text-muted-foreground">
                   {stats.confirmed} подтв. + {stats.attended} пришли
                 </p>
@@ -1874,35 +1874,30 @@ export default function Confirmations() {
           </CardContent>
         </Card>
 
-        <Card className="shadow-md" data-testid="card-stat-noshow">
+        <Card data-testid="card-stat-noshow">
           <CardContent className="p-6">
             <div className="flex items-center gap-4">
-              <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-red-100 dark:bg-red-500/20">
+              <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-red-100 dark:bg-red-500/20">
                 <XCircle className="h-6 w-6 text-red-600 dark:text-red-400" />
               </div>
               <div>
                 <p className="text-sm text-muted-foreground font-medium">Не пришли</p>
-                <p className="text-3xl font-bold text-red-600 dark:text-red-400">{stats.noShow}</p>
+                <p className="text-3xl font-bold text-red-600 dark:text-red-400" data-testid="text-stat-noshow-value">{stats.noShow}</p>
               </div>
             </div>
           </CardContent>
         </Card>
 
-        <Card className="shadow-md" data-testid="card-stat-rate">
+        <Card data-testid="card-stat-rate">
           <CardContent className="p-6">
             <div className="flex items-center gap-4">
-              <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-primary/10 dark:bg-primary/20">
+              <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-primary/10 dark:bg-primary/20">
                 <ThumbsUp className="h-6 w-6 text-primary" />
               </div>
               <div className="flex-1">
                 <p className="text-sm text-muted-foreground font-medium">Конверсия</p>
-                <p className="text-3xl font-bold text-foreground">{confirmationRate}%</p>
-                <div className="mt-2 h-2 w-full rounded-full bg-muted overflow-hidden">
-                  <div 
-                    className="h-full bg-gradient-to-r from-primary to-green-500 transition-all duration-500"
-                    style={{ width: `${Math.min(confirmationRate, 100)}%` }}
-                  />
-                </div>
+                <p className="text-3xl font-bold text-foreground" data-testid="text-stat-rate-value">{confirmationRate}%</p>
+                <Progress value={Math.min(confirmationRate, 100)} className="mt-2 h-2" data-testid="progress-conversion-rate" />
               </div>
             </div>
           </CardContent>

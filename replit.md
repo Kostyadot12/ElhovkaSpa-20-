@@ -16,10 +16,13 @@ This full-stack JavaScript application integrates with the YClients API to displ
 The application employs a modular, component-based architecture, ensuring a clear separation between frontend and backend concerns.
 
 ### UI/UX Decisions
-- **Design System**: Material Design principles, consistent spacing, semantic CSS variables for themes, and an elevation system.
+- **Dual-Theme Design System**: 
+  - **Light Mode (CloudCash Style)**: Warm cream background (#F5F3EE), white cards with soft shadows, blue primary (#3B82F6), orange accent for CTAs, large border-radius (16px), icons in colored circles.
+  - **Dark Mode (AI-Forward Style)**: Deep space background, glassmorphism cards, purple-blue gradients, glow effects.
 - **Typography**: Inter for UI, JetBrains Mono for code/numbers.
 - **Responsiveness**: Adaptive grid.
-- **Key Features**: Sidebar navigation, dashboard statistics cards, flexible date range selector (with Russian locale and presets), intelligent loading indicators, booking list (table/card view), detailed booking modals, skeleton screens, status badges, and payment analysis UI differentiating subscription and cash bookings.
+- **Statistics Cards**: Large bold numbers (text-3xl), icons in rounded colored backgrounds, progress bars for conversion metrics.
+- **Key Features**: Sidebar navigation with theme toggle, dashboard statistics cards, flexible date range selector (with Russian locale and presets), intelligent loading indicators, booking list (table/card view), detailed booking modals, skeleton screens, status badges, and payment analysis UI differentiating subscription and cash bookings.
 - **Date Range Selection**: Dual-panel interface with six quick presets and a dual-month calendar for custom ranges, with buffered selection.
 
 ### Technical Implementations
