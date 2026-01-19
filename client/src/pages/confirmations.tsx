@@ -1829,57 +1829,82 @@ export default function Confirmations() {
       )}
 
       <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-5">
-        <Card data-testid="card-stat-total">
-          <CardHeader className="flex flex-row items-center justify-between gap-2 space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Всего записей</CardTitle>
-            <Calendar className="h-4 w-4 text-muted-foreground" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold">{stats.total}</div>
+        <Card className="shadow-md" data-testid="card-stat-total">
+          <CardContent className="p-6">
+            <div className="flex items-center gap-4">
+              <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-primary/10 dark:bg-primary/20">
+                <Calendar className="h-6 w-6 text-primary" />
+              </div>
+              <div>
+                <p className="text-sm text-muted-foreground font-medium">Всего записей</p>
+                <p className="text-3xl font-bold text-foreground">{stats.total}</p>
+              </div>
+            </div>
           </CardContent>
         </Card>
 
-        <Card className="border-yellow-300 dark:border-yellow-700" data-testid="card-stat-waiting">
-          <CardHeader className="flex flex-row items-center justify-between gap-2 space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium text-yellow-700 dark:text-yellow-400">Ожидают</CardTitle>
-            <AlertCircle className="h-4 w-4 text-yellow-500" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold text-yellow-700 dark:text-yellow-400">{stats.waiting}</div>
+        <Card className="shadow-md" data-testid="card-stat-waiting">
+          <CardContent className="p-6">
+            <div className="flex items-center gap-4">
+              <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-yellow-100 dark:bg-yellow-500/20">
+                <AlertCircle className="h-6 w-6 text-yellow-600 dark:text-yellow-400" />
+              </div>
+              <div>
+                <p className="text-sm text-muted-foreground font-medium">Ожидают</p>
+                <p className="text-3xl font-bold text-yellow-600 dark:text-yellow-400">{stats.waiting}</p>
+              </div>
+            </div>
           </CardContent>
         </Card>
 
-        <Card className="border-green-300 dark:border-green-700" data-testid="card-stat-confirmed">
-          <CardHeader className="flex flex-row items-center justify-between gap-2 space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium text-green-700 dark:text-green-400">Подтверждено</CardTitle>
-            <CheckCircle2 className="h-4 w-4 text-green-500" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold text-green-700 dark:text-green-400">{confirmedTotal}</div>
-            <p className="text-xs text-muted-foreground mt-1">
-              {stats.confirmed} подтв. + {stats.attended} пришли
-            </p>
+        <Card className="shadow-md" data-testid="card-stat-confirmed">
+          <CardContent className="p-6">
+            <div className="flex items-center gap-4">
+              <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-green-100 dark:bg-green-500/20">
+                <CheckCircle2 className="h-6 w-6 text-green-600 dark:text-green-400" />
+              </div>
+              <div>
+                <p className="text-sm text-muted-foreground font-medium">Подтверждено</p>
+                <p className="text-3xl font-bold text-green-600 dark:text-green-400">{confirmedTotal}</p>
+                <p className="text-xs text-muted-foreground">
+                  {stats.confirmed} подтв. + {stats.attended} пришли
+                </p>
+              </div>
+            </div>
           </CardContent>
         </Card>
 
-        <Card className="border-red-300 dark:border-red-700" data-testid="card-stat-noshow">
-          <CardHeader className="flex flex-row items-center justify-between gap-2 space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium text-red-700 dark:text-red-400">Не пришли</CardTitle>
-            <XCircle className="h-4 w-4 text-red-500" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold text-red-700 dark:text-red-400">{stats.noShow}</div>
+        <Card className="shadow-md" data-testid="card-stat-noshow">
+          <CardContent className="p-6">
+            <div className="flex items-center gap-4">
+              <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-red-100 dark:bg-red-500/20">
+                <XCircle className="h-6 w-6 text-red-600 dark:text-red-400" />
+              </div>
+              <div>
+                <p className="text-sm text-muted-foreground font-medium">Не пришли</p>
+                <p className="text-3xl font-bold text-red-600 dark:text-red-400">{stats.noShow}</p>
+              </div>
+            </div>
           </CardContent>
         </Card>
 
-        <Card data-testid="card-stat-rate">
-          <CardHeader className="flex flex-row items-center justify-between gap-2 space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Конверсия</CardTitle>
-            <CheckCircle2 className="h-4 w-4 text-muted-foreground" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold">{confirmationRate}%</div>
-            <p className="text-xs text-muted-foreground mt-1">подтверждено</p>
+        <Card className="shadow-md" data-testid="card-stat-rate">
+          <CardContent className="p-6">
+            <div className="flex items-center gap-4">
+              <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-primary/10 dark:bg-primary/20">
+                <ThumbsUp className="h-6 w-6 text-primary" />
+              </div>
+              <div className="flex-1">
+                <p className="text-sm text-muted-foreground font-medium">Конверсия</p>
+                <p className="text-3xl font-bold text-foreground">{confirmationRate}%</p>
+                <div className="mt-2 h-2 w-full rounded-full bg-muted overflow-hidden">
+                  <div 
+                    className="h-full bg-gradient-to-r from-primary to-green-500 transition-all duration-500"
+                    style={{ width: `${Math.min(confirmationRate, 100)}%` }}
+                  />
+                </div>
+              </div>
+            </div>
           </CardContent>
         </Card>
       </div>

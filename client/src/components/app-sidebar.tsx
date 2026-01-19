@@ -110,11 +110,11 @@ export function AppSidebar() {
     <Sidebar>
       <SidebarHeader className="border-b border-sidebar-border p-6">
         <div className="flex items-center gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary text-primary-foreground glow-primary-sm">
-            <Calendar className="h-5 w-5" />
+          <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-primary to-primary/80 text-primary-foreground shadow-lg dark:glow-primary-sm">
+            <Calendar className="h-6 w-6" />
           </div>
           <div>
-            <h2 className="text-lg font-semibold gradient-text">YClients AI</h2>
+            <h2 className="text-lg font-bold text-foreground dark:gradient-text">YClients AI</h2>
             <p className="text-xs text-muted-foreground">Dashboard 2026</p>
           </div>
         </div>
