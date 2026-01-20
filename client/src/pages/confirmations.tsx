@@ -1192,6 +1192,7 @@ export default function Confirmations() {
             'Content-Type': 'application/json',
           },
           body: JSON.stringify(requestBody),
+          credentials: 'include',
         })
           .then(response => {
             if (!response.ok) {
