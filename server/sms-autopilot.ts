@@ -2,6 +2,8 @@ import { Response } from 'express';
 import { storage } from './storage';
 import { format } from 'date-fns';
 import { ru } from 'date-fns/locale';
+import { uniquifyTemplate as aiUniquifyTemplate } from './ai-service';
+import { sendSms as smsSendMessage } from './sms-service';
 
 interface BookingForSms {
   id: number;
@@ -104,28 +106,7 @@ function sendSseEvent(job: SmsJob, event: string, data: any) {
 }
 
 async function uniquifyTemplate(template: string): Promise<{ success: boolean; text?: string; error?: string }> {
-  try {
-    const response = await fetch('http://localhost:5000/api/ai/uniquify-template', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ template, preserveDigitBlock: true }),
-    });
-    
-    if (!response.ok) {
-      if (response.status === 429) {
-        return { success: false, error: 'rate_limit' };
-      }
-      return { success: false, error: `HTTP ${response.status}` };
-    }
-    
-    const result = await response.json();
-    if (result.success && result.data?.uniquified) {
-      return { success: true, text: result.data.uniquified };
-    }
-    return { success: false, error: result.message || 'Uniquify failed' };
-  } catch (error: any) {
-    return { success: false, error: error.message };
-  }
+  return aiUniquifyTemplate(template, true);
 }
 
 async function sendSms(params: {
@@ -137,38 +118,16 @@ async function sendSms(params: {
   clientName?: string;
   messagePurpose: string;
 }): Promise<{ success: boolean; error?: string }> {
-  try {
-    const actionMappings = { "1": "confirm", "2": "transfer", "3": "cancel" };
-    
-    const response = await fetch('http://localhost:5000/api/sms/send', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        phone: params.phone,
-        message: params.message,
-        bookingId: params.bookingId,
-        companyId: params.companyId,
-        clientId: params.clientId,
-        clientName: params.clientName,
-        actionMappings,
-        skipUniquify: true,
-        messagePurpose: params.messagePurpose,
-      }),
-    });
-    
-    if (!response.ok) {
-      if (response.status === 429) {
-        return { success: false, error: 'rate_limit' };
-      }
-      const result = await response.json();
-      return { success: false, error: result.message || `HTTP ${response.status}` };
-    }
-    
-    const result = await response.json();
-    return { success: result.success, error: result.message };
-  } catch (error: any) {
-    return { success: false, error: error.message };
-  }
+  return smsSendMessage({
+    phone: params.phone,
+    message: params.message,
+    bookingId: params.bookingId,
+    companyId: params.companyId,
+    clientId: params.clientId,
+    clientName: params.clientName,
+    messagePurpose: params.messagePurpose,
+    actionMappings: { "1": "confirm", "2": "transfer", "3": "cancel" },
+  });
 }
 
 function sleep(ms: number): Promise<void> {
