@@ -5,7 +5,6 @@ import { encrypt, decrypt } from "./encryption";
 import { yclientsService, getYClientsServiceForUser, YClientsService } from "./yclients-service";
 import { storage } from "./storage";
 import { BookingFilters } from "@shared/schema";
-import { startSmsAutopilot, cancelSmsAutopilot, getSmsAutopilotStatus, subscribeSseClient } from "./sms-autopilot";
 
 const DEFAULT_USER_ID = "default-user-00000000-0000-0000-0000-000000000001";
 
@@ -1851,122 +1850,6 @@ export async function registerRoutes(app: Express): Promise<Server> {
       console.error("Error sending SMS:", error);
       res.status(500).json({ success: false, message: error.message });
     }
-  });
-
-  // ============ SMS Autopilot API (Server-Side Queue) ============
-  
-  // Start SMS autopilot - server handles the queue processing
-  app.post("/api/sms/autopilot/start", async (req, res) => {
-    try {
-      const { bookings, templateName, messagePurpose, delayMin, delayMax } = req.body;
-      
-      if (!bookings || !Array.isArray(bookings) || bookings.length === 0) {
-        return res.status(400).json({ success: false, message: "Bookings array is required" });
-      }
-      
-      if (!templateName) {
-        return res.status(400).json({ success: false, message: "Template name is required" });
-      }
-      
-      const result = startSmsAutopilot({
-        bookings,
-        templateName,
-        messagePurpose: messagePurpose || 'primary',
-        delayMin: delayMin || 10,
-        delayMax: delayMax || 120,
-      });
-      
-      console.log(`[SMS Autopilot] Started job ${result.jobId} with ${bookings.length} bookings`);
-      
-      res.json({ 
-        success: true, 
-        jobId: result.jobId,
-        total: bookings.length,
-      });
-    } catch (error: any) {
-      console.error("Error starting SMS autopilot:", error);
-      res.status(500).json({ success: false, message: error.message });
-    }
-  });
-  
-  // Cancel SMS autopilot
-  app.post("/api/sms/autopilot/cancel", async (req, res) => {
-    try {
-      const { jobId } = req.body;
-      
-      if (!jobId) {
-        return res.status(400).json({ success: false, message: "Job ID is required" });
-      }
-      
-      const cancelled = cancelSmsAutopilot(jobId);
-      
-      if (!cancelled) {
-        return res.status(404).json({ success: false, message: "Job not found or already completed" });
-      }
-      
-      console.log(`[SMS Autopilot] Cancelled job ${jobId}`);
-      res.json({ success: true });
-    } catch (error: any) {
-      console.error("Error cancelling SMS autopilot:", error);
-      res.status(500).json({ success: false, message: error.message });
-    }
-  });
-  
-  // Get SMS autopilot status
-  app.get("/api/sms/autopilot/status/:jobId", async (req, res) => {
-    try {
-      const { jobId } = req.params;
-      const job = getSmsAutopilotStatus(jobId);
-      
-      if (!job) {
-        return res.status(404).json({ success: false, message: "Job not found" });
-      }
-      
-      res.json({
-        success: true,
-        data: {
-          jobId: job.id,
-          status: job.status,
-          total: job.total,
-          sent: job.sent,
-          failed: job.failed,
-          currentIndex: job.currentIndex,
-          lastResult: job.lastResult,
-        },
-      });
-    } catch (error: any) {
-      console.error("Error getting SMS autopilot status:", error);
-      res.status(500).json({ success: false, message: error.message });
-    }
-  });
-  
-  // SSE stream for SMS autopilot progress
-  app.get("/api/sms/autopilot/stream/:jobId", async (req, res) => {
-    const { jobId } = req.params;
-    
-    res.setHeader('Content-Type', 'text/event-stream');
-    res.setHeader('Cache-Control', 'no-cache, no-transform');
-    res.setHeader('Connection', 'keep-alive');
-    res.setHeader('X-Accel-Buffering', 'no');
-    res.setHeader('Content-Encoding', 'identity');
-    res.flushHeaders();
-    
-    const subscribed = subscribeSseClient(jobId, res);
-    
-    if (!subscribed) {
-      res.write(`event: error\ndata: ${JSON.stringify({ message: "Job not found" })}\n\n`);
-      res.end();
-      return;
-    }
-    
-    // Keep connection alive
-    const keepAliveInterval = setInterval(() => {
-      res.write(`: keepalive\n\n`);
-    }, 30000);
-    
-    req.on('close', () => {
-      clearInterval(keepAliveInterval);
-    });
   });
 
   // Bulk SMS sending endpoint

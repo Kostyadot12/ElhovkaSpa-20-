@@ -119,29 +119,27 @@ export default function Confirmations() {
   const [isSendingQuickSms, setIsSendingQuickSms] = useState(false);
   const [showOnlyWithoutSms, setShowOnlyWithoutSms] = useState(false);
   
-  // SMS Автопилот - серверная обработка очереди через SSE
+  // SMS Автопилот - имитация ручной работы оператора
   const [autopilotActive, setAutopilotActive] = useState(false);
   const [autopilotQueue, setAutopilotQueue] = useState<BookingRecord[]>([]);
   const [autopilotCurrentIndex, setAutopilotCurrentIndex] = useState(0);
   const [autopilotCountdown, setAutopilotCountdown] = useState(0);
   const [autopilotStatus, setAutopilotStatus] = useState<'idle' | 'sending' | 'waiting' | 'completed' | 'stopped'>('idle');
   const [autopilotLastResult, setAutopilotLastResult] = useState<{ success: boolean; name: string; error?: string } | null>(null);
-  const [autopilotJobId, setAutopilotJobId] = useState<string | null>(null);
-  const [autopilotSent, setAutopilotSent] = useState(0);
-  const [autopilotFailed, setAutopilotFailed] = useState(0);
-  const autopilotEventSourceRef = useRef<EventSource | null>(null);
+  const autopilotTimerRef = useRef<NodeJS.Timeout | null>(null);
+  const autopilotCountdownRef = useRef<NodeJS.Timeout | null>(null);
+  const autopilotAbortRef = useRef(false);
   
-  // SMS Напоминания - серверная обработка очереди через SSE
+  // SMS Напоминания - повторная рассылка тем, кто не ответил
   const [reminderActive, setReminderActive] = useState(false);
   const [reminderQueue, setReminderQueue] = useState<BookingRecord[]>([]);
   const [reminderCurrentIndex, setReminderCurrentIndex] = useState(0);
   const [reminderCountdown, setReminderCountdown] = useState(0);
   const [reminderStatus, setReminderStatus] = useState<'idle' | 'sending' | 'waiting' | 'completed' | 'stopped'>('idle');
   const [reminderLastResult, setReminderLastResult] = useState<{ success: boolean; name: string; error?: string } | null>(null);
-  const [reminderJobId, setReminderJobId] = useState<string | null>(null);
-  const [reminderSent, setReminderSent] = useState(0);
-  const [reminderFailed, setReminderFailed] = useState(0);
-  const reminderEventSourceRef = useRef<EventSource | null>(null);
+  const reminderTimerRef = useRef<NodeJS.Timeout | null>(null);
+  const reminderCountdownRef = useRef<NodeJS.Timeout | null>(null);
+  const reminderAbortRef = useRef(false);
   const [reminderCandidatesCount, setReminderCandidatesCount] = useState(0);
   
   // Состояния для пре-генерации SMS при открытии диалога
@@ -782,93 +780,100 @@ export default function Confirmations() {
     }
   };
 
-  // ========== SMS АВТОПИЛОТ (Server-Side) ==========
-  // Подключение к SSE для получения прогресса
-  const connectToAutopilotSSE = (jobId: string) => {
-    if (autopilotEventSourceRef.current) {
-      autopilotEventSourceRef.current.close();
+  // ========== SMS АВТОПИЛОТ ==========
+  // Функция отправки одного SMS (для автопилота) с retry при 429
+  const executeAutopilotSend = async (booking: BookingRecord, retryCount = 0): Promise<{ success: boolean; error?: string }> => {
+    const MAX_RETRIES = 3;
+    const RETRY_DELAY = 5000; // 5 секунд
+    
+    const clientPhone = booking.client?.phone || booking.clients?.[0]?.phone;
+    const clientName = booking.client?.name || booking.clients?.[0]?.name;
+    const clientId = booking.client?.id || booking.clients?.[0]?.id;
+    
+    if (!clientPhone) {
+      return { success: false, error: 'Нет телефона' };
     }
     
-    const eventSource = new EventSource(`/api/sms/autopilot/stream/${jobId}`);
-    autopilotEventSourceRef.current = eventSource;
+    // Загружаем шаблоны если нужно
+    const templatesData = queryClient.getQueryData<{ success: boolean; data: SmsTemplate[] }>(['/api/sms/templates']);
+    const autoTemplate = templatesData?.data?.find(t => t.name === "Автоподтверждение");
     
-    eventSource.onopen = () => {
-      console.log('[Autopilot SSE] Connected to job:', jobId);
-    };
+    if (!autoTemplate) {
+      return { success: false, error: 'Шаблон "Автоподтверждение" не найден' };
+    }
     
-    eventSource.addEventListener('progress', (e) => {
-      const data = JSON.parse(e.data);
-      setAutopilotCurrentIndex(data.current - 1);
-      setAutopilotSent(data.sent);
-      setAutopilotFailed(data.failed);
-      if (data.lastResult) {
-        setAutopilotLastResult(data.lastResult);
-      }
-      if (data.clientName) {
-        setAutopilotLastResult(prev => prev ? { ...prev, name: data.clientName } : null);
-      }
-      setAutopilotStatus(data.status === 'waiting' ? 'waiting' : 'sending');
-    });
-    
-    eventSource.addEventListener('waiting', (e) => {
-      const data = JSON.parse(e.data);
-      setAutopilotCountdown(data.nextIn);
-      setAutopilotStatus('waiting');
-    });
-    
-    eventSource.addEventListener('countdown', (e) => {
-      const data = JSON.parse(e.data);
-      setAutopilotCountdown(data.remaining);
-    });
-    
-    eventSource.addEventListener('complete', (e) => {
-      const data = JSON.parse(e.data);
-      setAutopilotStatus('completed');
-      setAutopilotActive(false);
-      setAutopilotSent(data.sent);
-      setAutopilotFailed(data.failed);
-      queryClient.invalidateQueries({ queryKey: ['/api/sms/booking-status'] });
-      toast({
-        title: "Автопилот завершён",
-        description: `Отправлено ${data.sent} SMS${data.failed > 0 ? `, ошибок: ${data.failed}` : ''}`,
+    try {
+      // Step 1: AI уникализация
+      const uniquifyResponse = await apiRequest('POST', '/api/ai/uniquify-template', {
+        template: autoTemplate.content,
+        preserveDigitBlock: true,
       });
-      eventSource.close();
-    });
-    
-    eventSource.addEventListener('cancelled', (e) => {
-      const data = JSON.parse(e.data);
-      setAutopilotStatus('stopped');
-      setAutopilotActive(false);
-      toast({
-        title: "Автопилот остановлен",
-        description: `Отправлено ${data.sent} SMS, осталось ${data.remaining}`,
-      });
-      eventSource.close();
-    });
-    
-    eventSource.addEventListener('error', (e) => {
-      try {
-        const data = JSON.parse((e as any).data);
-        toast({
-          title: "Ошибка автопилота",
-          description: data.message,
-          variant: "destructive",
-        });
-      } catch {
-        console.error('[Autopilot SSE] Error event');
+      
+      // Проверяем на 429 (rate limit)
+      if (!uniquifyResponse.ok && uniquifyResponse.status === 429) {
+        if (retryCount < MAX_RETRIES) {
+          console.log(`[Autopilot] Rate limited (429), retrying in ${RETRY_DELAY/1000}s... (attempt ${retryCount + 1}/${MAX_RETRIES})`);
+          await new Promise(resolve => setTimeout(resolve, RETRY_DELAY));
+          return executeAutopilotSend(booking, retryCount + 1);
+        }
+        return { success: false, error: 'Превышен лимит запросов. Попробуйте позже.' };
       }
-      setAutopilotStatus('stopped');
-      setAutopilotActive(false);
-      eventSource.close();
-    });
-    
-    eventSource.onerror = () => {
-      console.log('[Autopilot SSE] Connection error, will retry...');
-    };
+      
+      const uniquifyResult = await uniquifyResponse.json();
+      
+      if (!uniquifyResult.success || !uniquifyResult.data?.uniquified) {
+        return { success: false, error: uniquifyResult.message || 'Ошибка AI уникализации' };
+      }
+      
+      // Step 2: Подстановка макросов
+      const message = substituteMacros(uniquifyResult.data.uniquified, booking);
+      
+      // Step 3: Отправка SMS
+      const actionMappings = { "1": "confirm", "2": "transfer", "3": "cancel" };
+      const response = await apiRequest('POST', '/api/sms/send', {
+        phone: clientPhone,
+        message,
+        bookingId: booking.id,
+        companyId: booking.company_id,
+        clientId,
+        clientName,
+        actionMappings,
+        skipUniquify: true,
+      });
+      
+      // Проверяем на 429 (rate limit) при отправке SMS
+      if (!response.ok && response.status === 429) {
+        if (retryCount < MAX_RETRIES) {
+          console.log(`[Autopilot] Rate limited on send (429), retrying in ${RETRY_DELAY/1000}s... (attempt ${retryCount + 1}/${MAX_RETRIES})`);
+          await new Promise(resolve => setTimeout(resolve, RETRY_DELAY));
+          return executeAutopilotSend(booking, retryCount + 1);
+        }
+        return { success: false, error: 'Превышен лимит запросов. Попробуйте позже.' };
+      }
+      
+      const result = await response.json();
+      
+      if (result.success) {
+        // Обновляем кеш
+        queryClient.invalidateQueries({ queryKey: ['/api/sms/booking-status'] });
+        return { success: true };
+      } else {
+        return { success: false, error: result.error || 'Ошибка отправки' };
+      }
+    } catch (error: any) {
+      // Проверяем если это 429 в виде исключения
+      if (error.message?.includes('429') && retryCount < MAX_RETRIES) {
+        console.log(`[Autopilot] Rate limited (exception), retrying in ${RETRY_DELAY/1000}s...`);
+        await new Promise(resolve => setTimeout(resolve, RETRY_DELAY));
+        return executeAutopilotSend(booking, retryCount + 1);
+      }
+      return { success: false, error: error.message || 'Неизвестная ошибка' };
+    }
   };
 
-  // Запуск автопилота (Server-Side)
-  const startAutopilot = async () => {
+  // Запуск автопилота
+  const startAutopilot = () => {
+    // Фильтруем записи с телефонами
     const queueWithPhones = displayBookings.filter(b => {
       const phone = b.client?.phone || b.clients?.[0]?.phone;
       return !!phone;
@@ -888,161 +893,199 @@ export default function Confirmations() {
     setAutopilotActive(true);
     setAutopilotStatus('sending');
     setAutopilotLastResult(null);
-    setAutopilotSent(0);
-    setAutopilotFailed(0);
+    autopilotAbortRef.current = false;
     
-    try {
-      const response = await apiRequest('POST', '/api/sms/autopilot/start', {
-        bookings: queueWithPhones.map(b => ({
-          id: b.id,
-          company_id: b.company_id,
-          datetime: b.datetime,
-          client: b.client,
-          clients: b.clients,
-          services: b.services,
-        })),
-        templateName: "Автоподтверждение",
-        messagePurpose: 'primary',
-        delayMin: 10,
-        delayMax: 120,
-      });
-      
-      const result = await response.json();
-      
-      if (result.success && result.jobId) {
-        setAutopilotJobId(result.jobId);
-        connectToAutopilotSSE(result.jobId);
-      } else {
-        throw new Error(result.message || 'Не удалось запустить автопилот');
-      }
-    } catch (error: any) {
-      toast({
-        title: "Ошибка",
-        description: error.message || 'Не удалось запустить автопилот',
-        variant: "destructive",
-      });
-      setAutopilotActive(false);
-      setAutopilotStatus('stopped');
-    }
+    // Начинаем с первой записи
+    processNextAutopilotItem(queueWithPhones, 0);
   };
 
   // Остановка автопилота
-  const stopAutopilot = async () => {
-    if (autopilotEventSourceRef.current) {
-      autopilotEventSourceRef.current.close();
-      autopilotEventSourceRef.current = null;
+  const stopAutopilot = () => {
+    autopilotAbortRef.current = true;
+    if (autopilotTimerRef.current) {
+      clearTimeout(autopilotTimerRef.current);
+      autopilotTimerRef.current = null;
     }
-    
-    if (autopilotJobId) {
-      try {
-        await apiRequest('POST', '/api/sms/autopilot/cancel', { jobId: autopilotJobId });
-      } catch (error) {
-        console.error('[Autopilot] Error cancelling job:', error);
-      }
+    if (autopilotCountdownRef.current) {
+      clearInterval(autopilotCountdownRef.current);
+      autopilotCountdownRef.current = null;
     }
-    
     setAutopilotStatus('stopped');
     setAutopilotActive(false);
     setAutopilotCountdown(0);
-    setAutopilotJobId(null);
   };
 
-  // Очистка SSE при размонтировании
+  // Обработка следующей записи
+  const processNextAutopilotItem = async (queue: BookingRecord[], index: number) => {
+    if (autopilotAbortRef.current || index >= queue.length) {
+      if (index >= queue.length) {
+        setAutopilotStatus('completed');
+        toast({
+          title: "Автопилот завершён",
+          description: `Отправлено ${queue.length} SMS`,
+        });
+      }
+      setAutopilotActive(false);
+      return;
+    }
+    
+    const booking = queue[index];
+    const clientName = booking.client?.name || booking.clients?.[0]?.name || 'Клиент';
+    
+    setAutopilotCurrentIndex(index);
+    setAutopilotStatus('sending');
+    
+    // Отправляем SMS
+    const result = await executeAutopilotSend(booking);
+    
+    setAutopilotLastResult({
+      success: result.success,
+      name: clientName,
+      error: result.error,
+    });
+    
+    // Проверяем не была ли остановка
+    if (autopilotAbortRef.current) return;
+    
+    // Если есть следующий - ждём случайный интервал
+    if (index + 1 < queue.length) {
+      const delay = Math.floor(Math.random() * (120 - 10 + 1)) + 10; // 10-120 секунд
+      setAutopilotStatus('waiting');
+      setAutopilotCountdown(delay);
+      
+      // Таймер обратного отсчёта
+      autopilotCountdownRef.current = setInterval(() => {
+        setAutopilotCountdown(prev => {
+          if (prev <= 1) {
+            if (autopilotCountdownRef.current) {
+              clearInterval(autopilotCountdownRef.current);
+              autopilotCountdownRef.current = null;
+            }
+            return 0;
+          }
+          return prev - 1;
+        });
+      }, 1000);
+      
+      // Таймер следующего действия
+      autopilotTimerRef.current = setTimeout(() => {
+        if (autopilotCountdownRef.current) {
+          clearInterval(autopilotCountdownRef.current);
+          autopilotCountdownRef.current = null;
+        }
+        processNextAutopilotItem(queue, index + 1);
+      }, delay * 1000);
+    } else {
+      // Последний элемент - завершаем
+      setAutopilotStatus('completed');
+      setAutopilotActive(false);
+      toast({
+        title: "Автопилот завершён",
+        description: `Все ${queue.length} SMS отправлены`,
+      });
+    }
+  };
+
+  // Очистка таймеров при размонтировании
   useEffect(() => {
     return () => {
-      if (autopilotEventSourceRef.current) {
-        autopilotEventSourceRef.current.close();
-      }
-      if (reminderEventSourceRef.current) {
-        reminderEventSourceRef.current.close();
-      }
+      if (autopilotTimerRef.current) clearTimeout(autopilotTimerRef.current);
+      if (autopilotCountdownRef.current) clearInterval(autopilotCountdownRef.current);
+      if (reminderTimerRef.current) clearTimeout(reminderTimerRef.current);
+      if (reminderCountdownRef.current) clearInterval(reminderCountdownRef.current);
     };
   }, []);
   // ========== КОНЕЦ АВТОПИЛОТА ==========
 
-  // ========== НАПОМИНАНИЯ (Reminder) - Server-Side ==========
-  // Подключение к SSE для получения прогресса напоминаний
-  const connectToReminderSSE = (jobId: string) => {
-    if (reminderEventSourceRef.current) {
-      reminderEventSourceRef.current.close();
+  // ========== НАПОМИНАНИЯ (Reminder) ==========
+  // Отправка одного напоминания
+  const executeReminderSend = async (booking: BookingRecord, retryCount = 0): Promise<{ success: boolean; error?: string }> => {
+    const MAX_RETRIES = 3;
+    const RETRY_DELAY = 5000;
+    
+    const clientPhone = booking.client?.phone || booking.clients?.[0]?.phone;
+    const clientName = booking.client?.name || booking.clients?.[0]?.name;
+    const clientId = booking.client?.id || booking.clients?.[0]?.id;
+    
+    if (!clientPhone) {
+      return { success: false, error: 'Нет телефона' };
     }
     
-    const eventSource = new EventSource(`/api/sms/autopilot/stream/${jobId}`);
-    reminderEventSourceRef.current = eventSource;
+    // Ищем шаблон напоминания
+    const templatesData = queryClient.getQueryData<{ success: boolean; data: SmsTemplate[] }>(['/api/sms/templates']);
+    const reminderTemplate = templatesData?.data?.find(t => t.templateType === "reminder" || t.name === "Напоминание о записи");
     
-    eventSource.onopen = () => {
-      console.log('[Reminder SSE] Connected to job:', jobId);
-    };
+    if (!reminderTemplate) {
+      return { success: false, error: 'Шаблон напоминания не найден' };
+    }
     
-    eventSource.addEventListener('progress', (e) => {
-      const data = JSON.parse(e.data);
-      setReminderCurrentIndex(data.current - 1);
-      setReminderSent(data.sent);
-      setReminderFailed(data.failed);
-      if (data.lastResult) {
-        setReminderLastResult(data.lastResult);
-      }
-      setReminderStatus(data.status === 'waiting' ? 'waiting' : 'sending');
-    });
-    
-    eventSource.addEventListener('waiting', (e) => {
-      const data = JSON.parse(e.data);
-      setReminderCountdown(data.nextIn);
-      setReminderStatus('waiting');
-    });
-    
-    eventSource.addEventListener('countdown', (e) => {
-      const data = JSON.parse(e.data);
-      setReminderCountdown(data.remaining);
-    });
-    
-    eventSource.addEventListener('complete', (e) => {
-      const data = JSON.parse(e.data);
-      setReminderStatus('completed');
-      setReminderActive(false);
-      setReminderSent(data.sent);
-      setReminderFailed(data.failed);
-      queryClient.invalidateQueries({ queryKey: ['/api/sms/booking-status'] });
-      toast({
-        title: "Напоминания завершены",
-        description: `Отправлено ${data.sent} напоминаний${data.failed > 0 ? `, ошибок: ${data.failed}` : ''}`,
+    try {
+      // Step 1: AI уникализация
+      const uniquifyResponse = await apiRequest('POST', '/api/ai/uniquify-template', {
+        template: reminderTemplate.content,
+        preserveDigitBlock: true,
       });
-      eventSource.close();
-    });
-    
-    eventSource.addEventListener('cancelled', (e) => {
-      const data = JSON.parse(e.data);
-      setReminderStatus('stopped');
-      setReminderActive(false);
-      toast({
-        title: "Напоминания остановлены",
-        description: `Отправлено ${data.sent} напоминаний, осталось ${data.remaining}`,
-      });
-      eventSource.close();
-    });
-    
-    eventSource.addEventListener('error', (e) => {
-      try {
-        const data = JSON.parse((e as any).data);
-        toast({
-          title: "Ошибка напоминаний",
-          description: data.message,
-          variant: "destructive",
-        });
-      } catch {
-        console.error('[Reminder SSE] Error event');
+      
+      if (!uniquifyResponse.ok && uniquifyResponse.status === 429) {
+        if (retryCount < MAX_RETRIES) {
+          console.log(`[Reminder] Rate limited (429), retrying in ${RETRY_DELAY/1000}s...`);
+          await new Promise(resolve => setTimeout(resolve, RETRY_DELAY));
+          return executeReminderSend(booking, retryCount + 1);
+        }
+        return { success: false, error: 'Превышен лимит запросов' };
       }
-      setReminderStatus('stopped');
-      setReminderActive(false);
-      eventSource.close();
-    });
-    
-    eventSource.onerror = () => {
-      console.log('[Reminder SSE] Connection error, will retry...');
-    };
+      
+      const uniquifyResult = await uniquifyResponse.json();
+      
+      if (!uniquifyResult.success || !uniquifyResult.data?.uniquified) {
+        return { success: false, error: uniquifyResult.message || 'Ошибка AI уникализации' };
+      }
+      
+      // Step 2: Подстановка макросов
+      const message = substituteMacros(uniquifyResult.data.uniquified, booking);
+      
+      // Step 3: Отправка SMS с purpose=reminder
+      const actionMappings = { "1": "confirm", "2": "transfer", "3": "cancel" };
+      const response = await apiRequest('POST', '/api/sms/send', {
+        phone: clientPhone,
+        message,
+        bookingId: booking.id,
+        companyId: booking.company_id,
+        clientId,
+        clientName,
+        actionMappings,
+        skipUniquify: true,
+        messagePurpose: 'reminder', // Помечаем как напоминание
+      });
+      
+      if (!response.ok && response.status === 429) {
+        if (retryCount < MAX_RETRIES) {
+          console.log(`[Reminder] Rate limited on send (429), retrying...`);
+          await new Promise(resolve => setTimeout(resolve, RETRY_DELAY));
+          return executeReminderSend(booking, retryCount + 1);
+        }
+        return { success: false, error: 'Превышен лимит запросов' };
+      }
+      
+      const result = await response.json();
+      
+      if (result.success) {
+        queryClient.invalidateQueries({ queryKey: ['/api/sms/booking-status'] });
+        return { success: true };
+      } else {
+        return { success: false, error: result.error || 'Ошибка отправки' };
+      }
+    } catch (error: any) {
+      if (error.message?.includes('429') && retryCount < MAX_RETRIES) {
+        await new Promise(resolve => setTimeout(resolve, RETRY_DELAY));
+        return executeReminderSend(booking, retryCount + 1);
+      }
+      return { success: false, error: error.message || 'Ошибка' };
+    }
   };
 
-  // Запуск напоминаний (Server-Side)
+  // Запуск напоминаний (bookings передаётся как параметр чтобы избежать hoisting проблемы)
+  // Создаём snapshot очереди в момент запуска чтобы изменения displayBookings не влияли на процесс
   const startReminderWithBookings = async (bookingsToProcess: BookingRecord[]) => {
     const waitingWithSms = bookingsToProcess.filter(b => {
       const status = getBookingStatus(b);
@@ -1054,6 +1097,7 @@ export default function Confirmations() {
       const smsStatus = smsStatusMap[b.id];
       if (!smsStatus || smsStatus.status !== 'sent') return false;
       
+      // Исключаем клиентов, которые уже ответили
       const clientResponse = clientResponsesMap[b.id];
       if (clientResponse) return false;
       
@@ -1074,63 +1118,90 @@ export default function Confirmations() {
     setReminderActive(true);
     setReminderStatus('sending');
     setReminderLastResult(null);
-    setReminderSent(0);
-    setReminderFailed(0);
+    reminderAbortRef.current = false;
     
-    try {
-      const response = await apiRequest('POST', '/api/sms/autopilot/start', {
-        bookings: waitingWithSms.map(b => ({
-          id: b.id,
-          company_id: b.company_id,
-          datetime: b.datetime,
-          client: b.client,
-          clients: b.clients,
-          services: b.services,
-        })),
-        templateName: "Напоминание о записи",
-        messagePurpose: 'reminder',
-        delayMin: 10,
-        delayMax: 120,
-      });
-      
-      const result = await response.json();
-      
-      if (result.success && result.jobId) {
-        setReminderJobId(result.jobId);
-        connectToReminderSSE(result.jobId);
-      } else {
-        throw new Error(result.message || 'Не удалось запустить напоминания');
-      }
-    } catch (error: any) {
-      toast({
-        title: "Ошибка",
-        description: error.message || 'Не удалось запустить напоминания',
-        variant: "destructive",
-      });
-      setReminderActive(false);
-      setReminderStatus('stopped');
-    }
+    processNextReminderItem(waitingWithSms, 0);
   };
 
   // Остановка напоминаний
-  const stopReminder = async () => {
-    if (reminderEventSourceRef.current) {
-      reminderEventSourceRef.current.close();
-      reminderEventSourceRef.current = null;
+  const stopReminder = () => {
+    reminderAbortRef.current = true;
+    if (reminderTimerRef.current) {
+      clearTimeout(reminderTimerRef.current);
+      reminderTimerRef.current = null;
     }
-    
-    if (reminderJobId) {
-      try {
-        await apiRequest('POST', '/api/sms/autopilot/cancel', { jobId: reminderJobId });
-      } catch (error) {
-        console.error('[Reminder] Error cancelling job:', error);
-      }
+    if (reminderCountdownRef.current) {
+      clearInterval(reminderCountdownRef.current);
+      reminderCountdownRef.current = null;
     }
-    
     setReminderStatus('stopped');
     setReminderActive(false);
     setReminderCountdown(0);
-    setReminderJobId(null);
+  };
+
+  // Обработка следующего напоминания
+  const processNextReminderItem = async (queue: BookingRecord[], index: number) => {
+    if (reminderAbortRef.current || index >= queue.length) {
+      if (index >= queue.length) {
+        setReminderStatus('completed');
+        toast({
+          title: "Напоминания отправлены",
+          description: `Отправлено ${queue.length} напоминаний`,
+        });
+      }
+      setReminderActive(false);
+      return;
+    }
+    
+    const booking = queue[index];
+    const clientName = booking.client?.name || booking.clients?.[0]?.name || 'Клиент';
+    
+    setReminderCurrentIndex(index);
+    setReminderStatus('sending');
+    
+    const result = await executeReminderSend(booking);
+    
+    setReminderLastResult({
+      success: result.success,
+      name: clientName,
+      error: result.error,
+    });
+    
+    if (reminderAbortRef.current) return;
+    
+    if (index + 1 < queue.length) {
+      const delay = Math.floor(Math.random() * (120 - 10 + 1)) + 10;
+      setReminderStatus('waiting');
+      setReminderCountdown(delay);
+      
+      reminderCountdownRef.current = setInterval(() => {
+        setReminderCountdown(prev => {
+          if (prev <= 1) {
+            if (reminderCountdownRef.current) {
+              clearInterval(reminderCountdownRef.current);
+              reminderCountdownRef.current = null;
+            }
+            return 0;
+          }
+          return prev - 1;
+        });
+      }, 1000);
+      
+      reminderTimerRef.current = setTimeout(() => {
+        if (reminderCountdownRef.current) {
+          clearInterval(reminderCountdownRef.current);
+          reminderCountdownRef.current = null;
+        }
+        processNextReminderItem(queue, index + 1);
+      }, delay * 1000);
+    } else {
+      setReminderStatus('completed');
+      setReminderActive(false);
+      toast({
+        title: "Напоминания завершены",
+        description: `Все ${queue.length} напоминаний отправлены`,
+      });
+    }
   };
 
   // ========== КОНЕЦ НАПОМИНАНИЙ ==========
@@ -1192,7 +1263,6 @@ export default function Confirmations() {
             'Content-Type': 'application/json',
           },
           body: JSON.stringify(requestBody),
-          credentials: 'include',
         })
           .then(response => {
             if (!response.ok) {
